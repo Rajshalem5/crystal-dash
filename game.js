@@ -298,6 +298,12 @@ const Music = {
     else { this.nextT = AudioSys.ctx.currentTime + 0.1; this.step = 0; this.timer = setInterval(() => this.schedule(), 60); }
     this.label();
   },
+  // new run: the song always starts from 0:00
+  restart() {
+    this.stop();
+    if (this.mode === 'file' && this.el) { try { this.el.currentTime = 0; } catch (e) {} }
+    this.fade(1); this.start();
+  },
   stop() {
     this.playing = false;
     if (this.timer) { clearInterval(this.timer); this.timer = null; }
@@ -305,7 +311,7 @@ const Music = {
   },
   toggle() {
     this.on = !this.on; localStorage.setItem('crystal-dash-music', this.on ? 'on' : 'off');
-    if (this.on) this.start(); else this.stop();
+    if (this.on) { if (state === 'playing') this.start(); } else this.stop();
     this.label();
   },
   label() {
@@ -778,7 +784,7 @@ function clearWorld() {
 function startGame() {
   AudioSys.init();
   AudioSys.resume();
-  Music.start();
+  Music.restart();
   refillMissions(); renderMissions();
   clearWorld();
   laneIndex = 1;
@@ -821,6 +827,7 @@ function startGame() {
 
 function endGame() {
   state = 'dead';
+  Music.stop();
   const final = Math.floor(score + bonusScore + crystalCount * CRYSTAL_VALUE);
   const isBest = final > best;
   best = Math.max(best, final);
@@ -836,6 +843,7 @@ function refillMissionsAfterRun() { renderMissions(); }
 
 function startDying() {
   state = 'dying';
+  Music.fade(0);
   dieTimer = 0.9;
   timeScale = 0.25;
   shakeTime = 0.6;
@@ -1071,7 +1079,7 @@ const CUE_LEAD = 6.5; // seconds before a cue where no new obstacles spawn, so t
 const Cues = {
   now: -1, active: null, p: 0, quiet: false, timeMul: 1, fired: 0,
   songTime() {
-    if (Music.mode !== 'file' || !Music.el || !Music.playing || !CUE_SONG_MATCH.test(Music.name || '')) return -1;
+    if (state !== 'playing' || Music.mode !== 'file' || !Music.el || !Music.playing || !CUE_SONG_MATCH.test(Music.name || '')) return -1;
     return Music.el.currentTime;
   },
   update() {
@@ -1349,6 +1357,7 @@ function tick() {
     camera.position.z = camState.z;
     camera.lookAt(camState.x * 0.3 + player.position.x * 0.4, camState.look, -8 - sp * 6);
     camera.rotateZ(camState.roll);
+    player.rotation.y = Math.PI; // reset each frame so cue ship effects never leave a leftover turn
     if (Cues.active) {
       const fx = CUE_FX[Cues.active.fx], tgt = new THREE.Vector3(player.position.x, 1.0, player.position.z - 2);
       const extraRoll = fx.cam(Cues.p, camera.position, tgt);
