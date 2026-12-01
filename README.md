@@ -12,6 +12,7 @@ Controls: arrow keys or A/D, tap the left/right half of the screen or swipe on m
 - Particles, speed streaks, screen shake, persistent best score
 - Dynamic camera: it moves between four views every 300 m
 - Zones with color changes, combo multiplier (up to x5), near-miss bonus
+- Jump over red barriers and slide under blue bars (arrows, W/S, Space, or swipe up/down)
 - Mobile layout and touch controls
 
 ## About how it was built

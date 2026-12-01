@@ -390,16 +390,56 @@ let spawnTimer = 0;
 let crystalTimer = 1.2;
 let powerTimer = 10;
 
+// jump-over barrier and slide-under bar (stand-in shapes)
+function makeBarrier(halfW) {
+  const g = new THREE.Group();
+  const m = new THREE.Mesh(new THREE.BoxGeometry(halfW * 2, 0.6, 0.5),
+    new THREE.MeshStandardMaterial({ color: 0xff3d71, emissive: 0xff1f5a, emissiveIntensity: 0.9, roughness: 0.4 }));
+  m.position.y = 0.3;
+  g.add(m);
+  return g;
+}
+function makeOverhead(halfW) {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({ color: 0x3ad6ff, emissive: 0x1190d0, emissiveIntensity: 0.9, roughness: 0.4 });
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(halfW * 2, 0.5, 0.5), mat);
+  bar.position.y = 1.55;
+  const l = new THREE.Mesh(new THREE.BoxGeometry(0.3, 1.8, 0.3), mat);
+  const r = l.clone();
+  l.position.set(-halfW + 0.15, 0.9, 0); r.position.set(halfW - 0.15, 0.9, 0);
+  g.add(bar, l, r);
+  return g;
+}
+function addObstacle(type, lane, z, wide) {
+  const halfW = wide ? 3.6 : 1.0;
+  let o;
+  if (type === 'low') o = makeBarrier(halfW);
+  else if (type === 'high') o = makeOverhead(halfW);
+  else { o = crateProto.clone(); o.rotation.y = Math.random() * Math.PI; }
+  o.position.set(wide ? 0 : LANES[lane], 0, z);
+  scene.add(o);
+  obstacles.push({ mesh: o, lane, type, halfW: type === 'crate' ? 0.85 : halfW });
+}
+function obstacleHit(o) {
+  const dx = Math.abs(o.mesh.position.x - player.position.x);
+  const dz = Math.abs(o.mesh.position.z - player.position.z);
+  if (dx >= o.halfW + 0.3 || dz >= (o.type === 'crate' ? 1.35 : 0.9)) return false;
+  if (o.type === 'low') return playerY < 0.75;
+  if (o.type === 'high') return !(sliding > 0);
+  return playerY < 1.45;
+}
 function spawnObstacleSet() {
+  if (distance > 90 && Math.random() < 0.34) {
+    const type = distance > 220 && Math.random() < 0.5 ? 'high' : 'low';
+    const wide = Math.random() < 0.55;
+    addObstacle(type, Math.floor(Math.random() * 3), SPAWN_Z, wide);
+    return;
+  }
   const lanes = [0, 1, 2].sort(() => Math.random() - 0.5);
   const count = Math.random() < 0.28 && speed > 20 ? 2 : 1;
   for (let i = 0; i < count; i++) {
     const lane = lanes[i];
-    const o = crateProto.clone();
-    o.position.set(LANES[lane], 0, SPAWN_Z);
-    o.rotation.y = Math.random() * Math.PI;
-    scene.add(o);
-    obstacles.push({ mesh: o, lane });
+    addObstacle('crate', lane, SPAWN_Z, false);
   }
 }
 
@@ -438,6 +478,8 @@ const powers = { magnet: 0, shield: false, slow: 0 };
 let distance = 0;      // metres run
 let zoneIdx = 0;
 let lastMoveT = -9;
+let playerY = 0, velY = 0, sliding = 0, jumps = 0, slides = 0;
+const GRAVITY = 30, JUMP_V = 10.5;
 let combo = 0, comboT = 0, nearMisses = 0, bestCombo = 0, bonusScore = 0;
 const mult = () => Math.min(5, 1 + Math.floor(combo / 5));
 const ZONE_LEN = 300;
@@ -514,6 +556,8 @@ function startGame() {
   speed = START_SPEED;
   score = 0;
   distance = 0;
+  playerY = 0; velY = 0; sliding = 0; jumps = 0; slides = 0;
+  player.scale.y = 1;
   zoneIdx = 0;
   scene.background.setHex(ZONE_COLORS[0]); scene.fog.color.setHex(ZONE_COLORS[0]);
   combo = 0; comboT = 0; nearMisses = 0; bestCombo = 0;
@@ -549,7 +593,7 @@ function endGame() {
   localStorage.setItem('crystal-dash-best', String(best));
   bestEl.textContent = best;
   finalScoreEl.textContent = `Score ${final}  ·  ${crystalCount} crystals  ·  ${Math.floor(distance)} m`;
-  statsEl.textContent = `Best combo ${bestCombo}  ·  Near misses ${nearMisses}  ·  Zone ${zoneIdx + 1}`;
+  statsEl.textContent = `Jumps ${jumps}  ·  Slides ${slides}  ·  Best combo ${bestCombo}  ·  Near misses ${nearMisses}  ·  Zone ${zoneIdx + 1}`;
   newBestEl.classList.toggle('hidden', !isBest);
   gameoverOverlay.classList.remove('hidden');
 }
@@ -617,6 +661,18 @@ document.addEventListener('visibilitychange', () => {
 });
 
 // ---------- input ----------
+function jump() {
+  if (state !== 'playing' || playerY > 0.05) return;
+  velY = JUMP_V; sliding = 0; jumps += 1;
+  AudioSys.whoosh();
+  emit(player.position.x, 0.1, player.position.z, 0x9ef0ff, 12, 3, 2, 0.4);
+}
+function slide() {
+  if (state !== 'playing') return;
+  if (playerY > 0.05) { velY = -16; }
+  sliding = 0.65; slides += 1;
+  AudioSys.whoosh();
+}
 function move(dir) {
   if (state !== 'playing') return;
   const next = Math.min(2, Math.max(0, laneIndex + dir));
@@ -631,6 +687,8 @@ function move(dir) {
 window.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') move(-1);
   if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') move(1);
+  if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W' || (e.key === ' ' && state === 'playing')) { jump(); e.preventDefault(); }
+  if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') { slide(); e.preventDefault(); }
   if (e.key === 'm' || e.key === 'M') { AudioSys.init(); setMuted(!AudioSys.muted); }
   if (e.key === 'p' || e.key === 'P') { if (state === 'playing') pauseGame(); else resumeGame(); }
   if ((e.key === ' ' || e.key === 'Enter') && (state === 'start' || state === 'dead')) startGame();
@@ -651,6 +709,8 @@ canvas.addEventListener('touchend', (e) => {
   const dt = performance.now() - touchT;
   if (Math.abs(dx) > 24 && Math.abs(dx) > Math.abs(dy)) {
     move(dx > 0 ? 1 : -1);
+  } else if (Math.abs(dy) > 28 && Math.abs(dy) > Math.abs(dx)) {
+    if (dy < 0) jump(); else slide();
   } else if (dt < 250 && Math.abs(dx) < 12 && Math.abs(dy) < 12 && state === 'playing') {
     move(touchX > window.innerWidth / 2 ? 1 : -1);
   }
@@ -704,7 +764,14 @@ function tick() {
       // player lane movement with tilt
       player.position.x += (targetX - player.position.x) * Math.min(1, dt * 10);
       player.rotation.z = (targetX - player.position.x) * -0.25;
-      player.position.y = Math.sin(elapsed * 6) * 0.05;
+      if (playerY > 0 || velY > 0) {
+        velY -= GRAVITY * dt; playerY += velY * dt;
+        if (playerY <= 0) { playerY = 0; velY = 0; emit(player.position.x, 0.1, player.position.z, 0x9ef0ff, 10, 3, 1, 0.4); }
+      }
+      if (sliding > 0) sliding = Math.max(0, sliding - dt);
+      player.scale.y += ((sliding > 0 ? 0.5 : 1) - player.scale.y) * Math.min(1, dt * 22);
+      player.position.y = playerY + (playerY === 0 ? Math.sin(elapsed * 6) * 0.05 : 0);
+      player.rotation.x = playerY > 0 ? Math.max(-0.35, Math.min(0.35, -velY * 0.03)) : 0;
 
       // engine trail
       emit(player.position.x - 0.9, 0.45, player.position.z + 1.2, 0xff7ad9, 1, 0.6, 0.4, 0.35);
@@ -762,7 +829,10 @@ function tick() {
       }
       if (state === 'playing' && !o.passed && o.mesh.position.z > 1.4) {
         o.passed = true;
-        if (o.minDx < 1.9 && elapsed - lastMoveT < 0.7) {
+        if (o.type !== 'crate') {
+          const lbl = o.type === 'low' ? 'CLEAN JUMP' : 'SLIDE UNDER';
+          bonusScore += 15; addCombo(1); popup(lbl + ' +15', '#6ee7ff');
+        } else if (o.minDx < 1.9 && elapsed - lastMoveT < 0.7) {
           nearMisses += 1; bonusScore += 20;
           addCombo(2);
           popup('NEAR MISS +20', '#ffd166'); AudioSys.pickup();
@@ -773,7 +843,7 @@ function tick() {
         obstacles.splice(i, 1);
         continue;
       }
-      if (state === 'playing' && invuln <= 0 && hit(o.mesh.position, player.position, 1.15, 1.35)) {
+      if (state === 'playing' && invuln <= 0 && obstacleHit(o)) {
         if (powers.shield) {
           powers.shield = false;
           shieldBubble.visible = false;
@@ -897,7 +967,10 @@ window.__cd = {
   get bg() { return scene.background.getHexString(); },
   jumpTo(d) { distance = d; },
   dropCrystals(n) { for (let i = 0; i < n; i++) { const c = crystalProto.clone(); c.position.set(player.position.x, 0, -0.3 - i * 0.05); scene.add(c); crystals.push({ mesh: c, lane: laneIndex, spin: spinTarget(c) }); } },
-  dropObstacle(lane, z) { const o = crateProto.clone(); o.position.set(LANES[lane], 0, z); scene.add(o); obstacles.push({ mesh: o, lane }); },
+  dropObstacle(lane, z) { addObstacle('crate', lane, z, false); },
   clearObstacles() { for (const o of obstacles) scene.remove(o.mesh); obstacles.length = 0; spawnTimer = 99; },
   get lane() { return laneIndex; },
+  get playerY() { return playerY; }, get sliding() { return sliding > 0; }, get jumps() { return jumps; }, get slides() { return slides; },
+  dropType(type, lane, z, wide) { addObstacle(type, lane, z, !!wide); },
+  jump() { jump(); }, slide() { slide(); },
 };
