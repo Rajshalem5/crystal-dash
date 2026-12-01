@@ -13,6 +13,7 @@ Controls: arrow keys or A/D, tap the left/right half of the screen or swipe on m
 - Dynamic camera: it moves between four views every 300 m
 - Zones with color changes, combo multiplier (up to x5), near-miss bonus
 - Jump over red barriers and slide under blue bars (arrows, W/S, Space, or swipe up/down)
+- Three saved missions with stars, and ship skins (Cyan, Magenta, Gold, Emerald) that unlock with stars
 - Mobile layout and touch controls
 
 ## About how it was built

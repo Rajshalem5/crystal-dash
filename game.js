@@ -273,6 +273,7 @@ function fallbackRacer() {
   const hullMat = new THREE.MeshStandardMaterial({ color: 0x18c8e8, metalness: 0.75, roughness: 0.22, emissive: 0x0a4a5a });
   const darkMat = new THREE.MeshStandardMaterial({ color: 0x111133, metalness: 0.9, roughness: 0.12 });
   const glowMat = new THREE.MeshBasicMaterial({ color: 0x9ef0ff });
+  hullMat.userData.skin = 'hull'; glowMat.userData.skin = 'glow';
   const pinkGlow = new THREE.MeshBasicMaterial({ color: 0xff7ad9 });
   const body = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.4, 2.4), hullMat);
   body.position.y = 0.55;
@@ -627,6 +628,41 @@ function addCombo(n) {
   popEl(comboEl);
   if (mult() > before) { popup('COMBO x' + mult(), '#ff7ad9'); AudioSys.power(); }
 }
+// ---------- skins (unlock with mission stars) ----------
+const SKINS = [
+  { id: 'cyan',    name: 'Cyan',    cost: 0,  hull: 0x18c8e8, emissive: 0x0a4a5a, glow: 0x9ef0ff },
+  { id: 'magenta', name: 'Magenta', cost: 3,  hull: 0xe84fd0, emissive: 0x5a0a48, glow: 0xff9ee8 },
+  { id: 'gold',    name: 'Gold',    cost: 6,  hull: 0xf2b21c, emissive: 0x5a4208, glow: 0xffe08a },
+  { id: 'emerald', name: 'Emerald', cost: 10, hull: 0x2fdc7a, emissive: 0x0a5a2a, glow: 0x9effc4 },
+];
+const skinBox = document.getElementById('skins');
+let skinId = localStorage.getItem('crystal-dash-skin') || 'cyan';
+function applySkin() {
+  const s = SKINS.find((x) => x.id === skinId) || SKINS[0];
+  player.traverse((o) => {
+    const m = o.material;
+    if (!m || !m.userData) return;
+    if (m.userData.skin === 'hull') { m.color.setHex(s.hull); m.emissive.setHex(s.emissive); }
+    if (m.userData.skin === 'glow') m.color.setHex(s.glow);
+  });
+}
+function renderSkins() {
+  if (!SKINS.some((x) => x.id === skinId && x.cost <= stars)) skinId = 'cyan';
+  skinBox.innerHTML = SKINS.map((s) => {
+    const open = s.cost <= stars;
+    const css = '#' + s.hull.toString(16).padStart(6, '0');
+    return `<button class="skin${s.id === skinId ? ' sel' : ''}${open ? '' : ' locked'}" data-skin="${s.id}" style="--c:${css}" title="${s.name}${open ? '' : ' (needs ' + s.cost + ' stars)'}"><i></i><span>${open ? s.name : '\u2605' + s.cost}</span></button>`;
+  }).join('');
+  applySkin();
+}
+skinBox.addEventListener('click', (e) => {
+  const b = e.target.closest('.skin');
+  if (!b) return;
+  const s = SKINS.find((x) => x.id === b.dataset.skin);
+  if (s.cost > stars) return;
+  skinId = s.id; localStorage.setItem('crystal-dash-skin', skinId); renderSkins();
+});
+
 // ---------- missions (saved in localStorage) ----------
 const MISSION_POOL = [
   { id: 'c25',  text: 'Collect 25 crystals in one run', stat: 'crystals', target: 25 },
@@ -667,6 +703,7 @@ function renderMissions() {
   }).join('');
   for (const el of missionsEls) el.innerHTML = html;
   for (const el of starsEls) el.textContent = '\u2605 ' + stars;
+  if (typeof renderSkins === 'function' && skinBox) renderSkins();
 }
 function checkMissions() {
   for (const m of missions) {
@@ -679,7 +716,7 @@ function checkMissions() {
     }
   }
 }
-refillMissions(); renderMissions();
+refillMissions(); renderMissions(); renderSkins();
 
 function onZoneChange() {
   zoneEl.textContent = String(zoneIdx + 1);
@@ -1028,6 +1065,10 @@ window.__cd = {
   dropObstacle(lane, z) { addObstacle('crate', lane, z, false); },
   clearObstacles() { for (const o of obstacles) scene.remove(o.mesh); obstacles.length = 0; spawnTimer = 99; },
   get lane() { return laneIndex; },
+  obstacles() { return obstacles.map((o) => ({ type: o.type, x: o.mesh.position.x, z: o.mesh.position.z, halfW: o.halfW })); },
+  crystalsAhead() { return crystals.map((c) => ({ x: c.mesh.position.x, z: c.mesh.position.z })); },
+  get px() { return player.position.x; },
+  get skin() { return skinId; }, giveStars(n) { stars += n; saveMissions(); renderMissions(); },
   get stars() { return stars; }, get missions() { return missions; }, forceMission() { const m = missions.find((x) => !x.done); const p = MISSION_POOL.find((q) => q.id === m.id); if (p.stat === 'distance') distance = p.target + 1; else if (p.stat === 'zone') distance = (p.target - 1) * ZONE_LEN + 1; else if (p.stat === 'crystals') crystalCount = p.target; else if (p.stat === 'jumps') jumps = p.target; else if (p.stat === 'slides') slides = p.target; else if (p.stat === 'nearMisses') nearMisses = p.target; else bestCombo = p.target; },
   get playerY() { return playerY; }, get sliding() { return sliding > 0; }, get jumps() { return jumps; }, get slides() { return slides; },
   dropType(type, lane, z, wide) { addObstacle(type, lane, z, !!wide); },

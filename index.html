@@ -106,6 +106,11 @@
   .m-title span { color: #ffd166; margin-left: 8px; }
   .mission { font-size: 14px; color: #cfc6ee; padding: 2px 0; text-align: left; }
   .mission.done { color: #8aff9e; }
+  #skins { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+  .skin { display: flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; cursor: pointer; font: inherit; font-size: 12px; letter-spacing: .08em; color: #cfc6ee; background: rgba(20,10,50,.7); border: 1px solid rgba(140,110,255,.35); }
+  .skin i { width: 14px; height: 14px; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px var(--c); }
+  .skin.sel { border-color: #fff; color: #fff; }
+  .skin.locked { opacity: .5; cursor: not-allowed; } .skin.locked i { filter: grayscale(1); }
   .final-score { font-size: clamp(22px, 5vw, 30px); font-weight: 700; color: #9ef0ff; }
   .new-best { font-size: 15px; color: #ffd166; letter-spacing: .18em; text-transform: uppercase; }
   .badge {
@@ -155,6 +160,7 @@
     Chain crystals and near misses for combo multipliers &nbsp;·&nbsp; New zone every 300 m changes the camera<br/>
     M mute &nbsp;·&nbsp; P pause
   </div>
+  <div id="skins"></div>
   <div class="missions-box"><div class="m-title">Missions <span id="stars-start"></span></div><div id="missions-start"></div></div>
   <button class="big-btn" id="start-btn">Play</button>
 </div>
