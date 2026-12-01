@@ -359,7 +359,7 @@ const Music = {
   },
   // default for everyone: the bundled song "Eternal" (media/eternal.mp3)
   useDefault() {
-    this.list = [{ url: 'media/eternal.mp3', name: 'Eternal' }];
+    this.list = [{ url: 'media/eternal.mp3?v=2', name: 'Eternal' }];
     this.mode = 'file'; this.idx = 0; this.name = 'Eternal'; this.saved = false;
     if (this.el) { this.el.loop = true; if (this.playing) { this.el.src = this.list[0].url; this.el.play().catch(() => {}); } }
     this.label();
@@ -781,10 +781,14 @@ function clearWorld() {
   powerups.length = 0;
 }
 
-function startGame() {
+const songTimeEl = document.getElementById('songtime');
+let practice = false;
+function startGame(from) {
+  practice = typeof from === 'number';
   AudioSys.init();
   AudioSys.resume();
   Music.restart();
+  if (practice && Music.el) { try { Music.el.currentTime = from; } catch (e) {} }
   refillMissions(); renderMissions();
   clearWorld();
   laneIndex = 1;
@@ -829,9 +833,8 @@ function endGame() {
   state = 'dead';
   Music.stop();
   const final = Math.floor(score + bonusScore + crystalCount * CRYSTAL_VALUE);
-  const isBest = final > best;
-  best = Math.max(best, final);
-  localStorage.setItem('crystal-dash-best', String(best));
+  const isBest = !practice && final > best;
+  if (!practice) { best = Math.max(best, final); localStorage.setItem('crystal-dash-best', String(best)); }
   bestEl.textContent = best;
   finalScoreEl.textContent = `Score ${final}  ·  ${crystalCount} crystals  ·  ${Math.floor(distance)} m`;
   statsEl.textContent = `Jumps ${jumps}  ·  Slides ${slides}  ·  Best combo ${bestCombo}  ·  Near misses ${nearMisses}  ·  Zone ${zoneIdx + 1}`;
@@ -986,8 +989,10 @@ function resumeGame() {
   clock.getDelta(); // drop the paused time
 }
 
-document.getElementById('start-btn').addEventListener('click', startGame);
-document.getElementById('restart-btn').addEventListener('click', startGame);
+document.getElementById('start-btn').addEventListener('click', () => startGame());
+document.getElementById('restart-btn').addEventListener('click', () => startGame());
+document.getElementById('prac1').addEventListener('click', () => startGame(50));
+document.getElementById('prac2').addEventListener('click', () => startGame(129));
 document.getElementById('resume-btn').addEventListener('click', resumeGame);
 document.getElementById('pause-btn').addEventListener('click', () => {
   if (state === 'playing') pauseGame();
@@ -1075,11 +1080,12 @@ const CUES = [
 // Cues only run when a loaded/saved song's name matches this (so other songs don't get cues at random times).
 // Set to /./ to run cues on any loaded song.
 const CUE_SONG_MATCH = /eternal|on.?my.?way/i;
+const CUE_SONG_LEN = 199.1; // Eternal's length in seconds: a saved copy of the same song with a different filename still gets the cues
 const CUE_LEAD = 6.5; // seconds before a cue where no new obstacles spawn, so the track is clear during the cue
 const Cues = {
   now: -1, active: null, p: 0, quiet: false, timeMul: 1, fired: 0,
   songTime() {
-    if (state !== 'playing' || Music.mode !== 'file' || !Music.el || !Music.playing || !CUE_SONG_MATCH.test(Music.name || '')) return -1;
+    if (state !== 'playing' || Music.mode !== 'file' || !Music.el || !Music.playing || !(CUE_SONG_MATCH.test(Music.name || '') || Math.abs((Music.el.duration || 0) - CUE_SONG_LEN) < 3)) return -1;
     return Music.el.currentTime;
   },
   update() {
@@ -1132,6 +1138,7 @@ function tick() {
   const rawDt = Math.min(clock.getDelta(), 0.05);
   Music.update(rawDt);
   Cues.update();
+  if (state === 'playing' && Music.mode === 'file' && Music.el) { const t = Math.floor(Music.el.currentTime || 0); const txt = Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); if (songTimeEl.textContent !== txt) songTimeEl.textContent = txt; }
   const dt = rawDt * timeScale * Cues.timeMul;
   adaptQuality(rawDt);
   hemi.intensity = 1.15 + Music.pulse * 0.7 + (Cues.active ? CUE_FX[Cues.active.fx].light(Cues.p) : 0);

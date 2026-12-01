@@ -62,3 +62,6 @@ A song you load is saved in your own browser (IndexedDB) and becomes the default
 
 ### Song cues (cinematic moments)
 `game.js` has an easy-to-edit `CUES` list: at a song timestamp (`t`, seconds) for `dur` seconds, an effect (`fx`) runs, driven by the audio's play position. Effects: `driftSwoop` (camera swoops sideways and low, ship rolls into a drift, light flash) and `slowOrbit` (slow motion, camera orbits the ship). Current cues: 0:57 for 6 s and 2:16 for 6 s (real time). Cues only run for a loaded song whose name matches `CUE_SONG_MATCH`, so other songs don't get them at random moments. For fairness, no new obstacles spawn for 6.5 s before a cue and collisions are ignored while a cue is active.
+
+### Practice and song timer
+The HUD shows the song time during a run. Start-screen buttons "Song 0:50" and "Song 2:09" start a practice run at that point in the song (practice runs do not change the best score). Cues also run for a saved copy of the same song under any file name (matched by its 199 s length).

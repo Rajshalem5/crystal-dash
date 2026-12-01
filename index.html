@@ -141,6 +141,7 @@
   <span>Score <b id="score">0</b></span>
   <span>Combo <b id="combo">x1</b></span>
   <span>Zone <b id="zone">1</b></span>
+  <span>Song <b id="songtime">0:00</b></span>
   <span class="crystal-count">Crystals <b id="crystals">0</b></span>
   <span>Best <b id="best">0</b></span>
 </div>
@@ -168,9 +169,10 @@
     M mute &nbsp;·&nbsp; P pause<br/>Music: the song "Eternal" plays by default, or load your own song from your device (stays on your device). Visuals and speed follow the beat.
   </div>
   <div class="music-row"><span id="track-name"></span><button class="skin" id="song-btn">Load your songs</button><button class="skin" id="synth-btn">Reset to original</button><input type="file" id="song-input" accept="audio/*" multiple hidden></div>
+  <div class="music-row" id="practice-row"><span>Practice:</span><button class="skin" id="prac1">Song 0:50</button><button class="skin" id="prac2">Song 2:09</button></div>
+  <button class="big-btn" id="start-btn">Play</button>
   <div id="skins"></div>
   <div class="missions-box"><div class="m-title">Missions <span id="stars-start"></span></div><div id="missions-start"></div></div>
-  <button class="big-btn" id="start-btn">Play</button>
 </div>
 
 <div class="overlay hidden" id="gameover-overlay">
@@ -189,7 +191,7 @@
 
 <div class="badge">models designed for Vi3W (app.vi3w.in)<br/>game code written with AI pair programming</div>
 
-<script type="module" src="./game.js"></script>
+<script type="module" src="./game.js?v=3"></script>
 </body>
 </html>
 <script async src="/.netlify/scripts/hud?variant=public" data-nf-variant="public" data-netlify-site-id="05457395-e343-412a-bcbc-9f57a4b692be" data-app-host="app.netlify.com" data-account-tier="free"></script>
