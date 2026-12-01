@@ -52,6 +52,11 @@
   @media (max-width: 700px) {
     .hud { font-size: 10.5px; gap: 9px; top: 12px; letter-spacing: .04em; padding: 0 6px; }
     .icon-btn { top: 52px; }
+    body .overlay { justify-content: flex-start; overflow-y: auto; padding-top: 112px; gap: 14px; }
+    body .overlay .subtitle { font-size: 13px; line-height: 1.35; }
+    body .overlay .controls-hint { font-size: 10.5px; line-height: 1.4; letter-spacing: .04em; }
+    body .overlay::before { content: ''; margin-top: auto; }
+    body .overlay::after { content: ''; margin-bottom: auto; }
     #power-hud { top: 100px; }
   }
 

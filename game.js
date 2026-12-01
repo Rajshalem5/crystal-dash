@@ -5,6 +5,7 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 
 // ---------- config ----------
 const LANES = [-2.4, 0, 2.4];
@@ -134,6 +135,8 @@ for (let i = 0; i < 24; i++) {
   pillars.push(p);
 }
 
+// roadside decor from GLBs is added after the models load (see below)
+const decor = [];
 // ---------- speed streaks ----------
 const streaks = [];
 const streakMat = new THREE.MeshBasicMaterial({
@@ -400,6 +403,9 @@ Music.label();
 
 // ---------- asset loading (Vi3W GLBs with procedural fallback) ----------
 const loader = new GLTFLoader();
+const draco = new DRACOLoader();
+draco.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/draco/gltf/');
+loader.setDRACOLoader(draco);
 
 function normalizeGLB(gltf, targetHeight) {
   const obj = gltf.scene;
@@ -484,11 +490,25 @@ async function loadAsset(url, targetHeight, fallback) {
   }
 }
 
-const [racerProto, crateProto, crystalProto] = await Promise.all([
+// threejsassets.com free GLBs (Free Commercial License). Files are served from the live site only, not stored in the repo.
+async function loadRaw(url) { try { return (await loader.loadAsync(url)).scene; } catch (e) { console.warn('GLB missing:', url); return null; } }
+const [racerProto, crateProto, crystalProto, barrierRaw, lampRaw, coneRaw] = await Promise.all([
   loadAsset('./assets/hover-racer.glb', 1.5, fallbackRacer),
-  loadAsset('./assets/crate.glb', 1.7, fallbackCrate),
+  loadAsset('./assets/storage-crate.glb', 1.5, fallbackCrate),
   loadAsset('./assets/crystal.glb', 1.1, fallbackCrystal),
+  loadRaw('./assets/hazard-jersey-barrier.glb'),
+  loadRaw('./assets/neon-lamppost.glb'),
+  loadRaw('./assets/site-traffic-cone.glb'),
 ]);
+
+function addDecor(raw, height, side, z, rotY, wrap) {
+  const box = new THREE.Box3().setFromObject(raw), sz = box.getSize(new THREE.Vector3());
+  const c = raw.clone(true); const s = height / sz.y; c.scale.setScalar(s);
+  const holder = new THREE.Group(); c.position.set(-((box.max.x + box.min.x) / 2) * s, -box.min.y * s, -((box.max.z + box.min.z) / 2) * s);
+  holder.add(c); holder.rotation.y = rotY; holder.position.set(side, 0, z); scene.add(holder); decor.push({ mesh: holder, wrap });
+}
+if (lampRaw) for (let i = 0; i < 10; i++) { const left = i % 2 === 0; addDecor(lampRaw, 4.6, left ? -5.6 : 5.6, -i * 30 - 10, left ? 0 : Math.PI, 300); }
+if (coneRaw) for (let i = 0; i < 8; i++) { const left = i % 2 === 0; addDecor(coneRaw, 0.8, left ? -5.0 : 5.0, -i * 45 - 25, i * 1.3, 360); }
 
 function spinTarget(group) {
   return group.getObjectByName('spin') || group;
@@ -542,6 +562,18 @@ let powerTimer = 10;
 // jump-over barrier and slide-under bar (stand-in shapes)
 function makeBarrier(halfW) {
   const g = new THREE.Group();
+  if (barrierRaw) {
+    // tile the jersey-barrier model across the width (each piece ~2 m wide)
+    const n = Math.max(1, Math.round(halfW)); const w = (halfW * 2) / n;
+    const box = new THREE.Box3().setFromObject(barrierRaw); const sz = box.getSize(new THREE.Vector3());
+    const s = w / sz.x;
+    for (let i = 0; i < n; i++) {
+      const c = barrierRaw.clone(true); c.scale.setScalar(s);
+      c.position.set(-halfW + w * (i + 0.5) - ((box.max.x + box.min.x) / 2) * s, -box.min.y * s, -((box.max.z + box.min.z) / 2) * s);
+      g.add(c);
+    }
+    return g;
+  }
   const m = new THREE.Mesh(new THREE.BoxGeometry(halfW * 2, 0.6, 0.5),
     new THREE.MeshStandardMaterial({ color: 0xff3d71, emissive: 0xff1f5a, emissiveIntensity: 0.9, roughness: 0.4 }));
   m.position.y = 0.3;
@@ -1066,6 +1098,7 @@ function tick() {
       p.position.z += dz;
       if (p.position.z > DESPAWN_Z) p.position.z -= 24 * 12;
     }
+    for (const d of decor) { d.mesh.position.z += dz; if (d.mesh.position.z > DESPAWN_Z) d.mesh.position.z -= d.wrap; }
     // speed streaks: visible only near top speed
     const streakAlpha = Math.max(0, (speed - 20) / (MAX_SPEED - 20)) * 0.7;
     for (const s of streaks) {

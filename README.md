@@ -44,3 +44,13 @@ Serve the folder with any static server, for example `python3 -m http.server`, a
 
 ### Performance
 - On phones the render resolution is capped at 1.25x, antialiasing is off, and resolution drops automatically if frames run slow. Audio scheduling uses a longer lookahead and a shared noise buffer to avoid crackle and garbage-collection hiccups.
+
+## Third-party 3D assets (credit)
+Four small free GLB models from [threejsassets.com](https://threejsassets.com) (Free Commercial License: free for commercial and personal use, no attribution required, no redistribution of the files as standalone downloads; licence: https://threejsassets.com/license). Credit given anyway:
+- Hazard Jersey Barrier (14 KB) is the low red barrier you jump over (tiled across wide barriers).
+- Storage Crate (5 KB) is the crate obstacle.
+- Neon Lamppost (17 KB) and Site Traffic Cone (11 KB) are roadside decoration.
+These files are Draco-compressed and are served by the live site only. They are NOT committed to this repo (`assets/*.glb` is in `.gitignore`), so a fresh clone falls back to the built-in stand-in meshes. The player ship, crystals, power-ups and everything else are still our own stand-in meshes.
+
+### Mobile layout
+On phones the start screen now starts below the pause/music/mute buttons so they no longer cover the title.
