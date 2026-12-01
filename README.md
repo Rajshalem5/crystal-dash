@@ -1,0 +1,25 @@
+# Crystal Dash
+
+A small 3-lane endless runner in the browser. Dodge crates, grab crystals, chain power-ups.
+
+**Play:** https://crystal-dash-vi3w.netlify.app
+
+Controls: arrow keys or A/D, tap the left/right half of the screen or swipe on mobile. M mutes, P pauses.
+
+## Features
+- Three power-ups: magnet, shield, slow-mo
+- Synthesized sound effects (WebAudio) with a mute button
+- Particles, speed streaks, screen shake, persistent best score
+- Dynamic camera: it moves between four views every 300 m
+- Zones with color changes, combo multiplier (up to x5), near-miss bonus
+- Mobile layout and touch controls
+
+## About how it was built
+- Written with Three.js (loaded from a CDN) as plain HTML and JavaScript, with AI coding tools (pair programming).
+- Hosted on Netlify's free plan.
+- The ship, crate and crystal are simple stand-in shapes made in code. The game is built to load 3D models designed with [Vi3W](https://app.vi3w.in); it falls back to the stand-ins when the model files are missing. Vi3W's free plan could not export GLB files, so no Vi3W models are in this build.
+
+## Run locally
+Serve the folder with any static server, for example `python3 -m http.server`, and open it in a browser.
+
+`window.__cd` in `game.js` is a small test hook used for automated browser tests.

@@ -1,0 +1,797 @@
+// Crystal Dash: a small 3-lane endless runner.
+// Every 3D prop (racer, crate, crystal) is designed to be generated with Vi3W
+// (app.vi3w.in) from one text prompt. If a GLB is missing, a procedural
+// placeholder is used so the game still runs.
+
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+// ---------- config ----------
+const LANES = [-2.4, 0, 2.4];
+const PLAYER_Z = 0;
+const SPAWN_Z = -90;
+const DESPAWN_Z = 14;
+const START_SPEED = 14;
+const MAX_SPEED = 36;
+const SPEED_RAMP = 0.35;
+const CRYSTAL_VALUE = 25;
+const POWER_MIN_GAP = 8, POWER_MAX_GAP = 15;
+
+const POWER_TYPES = {
+  magnet: { color: 0x6ee7ff, dur: 7, label: 'Magnet' },
+  shield: { color: 0x8aff9e, dur: 0, label: 'Shield' },
+  slow:   { color: 0x9eb8ff, dur: 5, label: 'Slow-mo' },
+};
+
+// ---------- renderer / scene ----------
+const canvas = document.getElementById('game-canvas');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b0620);
+scene.fog = new THREE.Fog(0x0b0620, 30, 110);
+
+const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 300);
+camera.position.set(0, 5.2, 8.5);
+camera.lookAt(0, 1.2, -8);
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// ---------- lights ----------
+scene.add(new THREE.HemisphereLight(0x8a7bff, 0x140a33, 1.15));
+const sun = new THREE.DirectionalLight(0xffd9a0, 1.6);
+sun.position.set(-6, 12, 4);
+scene.add(sun);
+const rim = new THREE.DirectionalLight(0x6ee7ff, 0.8);
+rim.position.set(6, 4, -8);
+scene.add(rim);
+
+// ---------- starfield ----------
+{
+  const n = 400;
+  const pos = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const r = 120 + Math.random() * 120;
+    const theta = Math.random() * Math.PI * 2;
+    const y = Math.random() * 120 - 10;
+    pos[i * 3] = Math.cos(theta) * r;
+    pos[i * 3 + 1] = y;
+    pos[i * 3 + 2] = Math.sin(theta) * r - 100;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const stars = new THREE.Points(geo, new THREE.PointsMaterial({
+    color: 0xbfd8ff, size: 0.9, sizeAttenuation: true,
+    transparent: true, opacity: 0.8, fog: false,
+  }));
+  scene.add(stars);
+}
+
+// ---------- road ----------
+function makeRoadTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#150b38';
+  g.fillRect(0, 0, 256, 256);
+  g.strokeStyle = 'rgba(110, 231, 255, 0.5)';
+  g.lineWidth = 3;
+  for (const x of [85, 170]) {
+    g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 256); g.stroke();
+  }
+  g.strokeStyle = 'rgba(192, 132, 252, 0.35)';
+  g.lineWidth = 2;
+  g.beginPath(); g.moveTo(0, 128); g.lineTo(256, 128); g.stroke();
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, 30);
+  return tex;
+}
+const roadTex = makeRoadTexture();
+const road = new THREE.Mesh(
+  new THREE.PlaneGeometry(9.4, 320),
+  new THREE.MeshBasicMaterial({ map: roadTex, color: 0xffffff })
+);
+road.rotation.x = -Math.PI / 2;
+road.position.z = -110;
+scene.add(road);
+
+const edgeMat = new THREE.MeshBasicMaterial({ color: 0x7c5cff });
+for (const x of [-4.9, 4.9]) {
+  const edge = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 320), edgeMat);
+  edge.position.set(x, 0.02, -110);
+  scene.add(edge);
+}
+
+// ---------- side pillars ----------
+const pillars = [];
+const pillarMat = new THREE.MeshBasicMaterial({ color: 0x2a1a66 });
+const pillarGlow = new THREE.MeshBasicMaterial({ color: 0xc084fc });
+for (let i = 0; i < 24; i++) {
+  const side = i % 2 === 0 ? -1 : 1;
+  const p = new THREE.Mesh(new THREE.BoxGeometry(0.7, 6 + Math.random() * 7, 0.7), pillarMat);
+  const cap = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.28, 0.9), pillarGlow);
+  cap.position.y = p.geometry.parameters.height / 2 + 0.1;
+  p.add(cap);
+  p.position.set(side * (7.5 + Math.random() * 4), p.geometry.parameters.height / 2, -i * 12);
+  scene.add(p);
+  pillars.push(p);
+}
+
+// ---------- speed streaks ----------
+const streaks = [];
+const streakMat = new THREE.MeshBasicMaterial({
+  color: 0xbfefff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false,
+});
+for (let i = 0; i < 36; i++) {
+  const s = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 2.4), streakMat.clone());
+  s.position.set((Math.random() < 0.5 ? -1 : 1) * (4.5 + Math.random() * 7), 0.5 + Math.random() * 5, -Math.random() * 110);
+  scene.add(s);
+  streaks.push(s);
+}
+
+// ---------- particles ----------
+const MAX_PARTICLES = 600;
+const pGeo = new THREE.BufferGeometry();
+const pPos = new Float32Array(MAX_PARTICLES * 3);
+const pCol = new Float32Array(MAX_PARTICLES * 3);
+pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+pGeo.setAttribute('color', new THREE.BufferAttribute(pCol, 3));
+const particles = new THREE.Points(pGeo, new THREE.PointsMaterial({
+  size: 0.22, vertexColors: true, transparent: true, opacity: 0.95,
+  blending: THREE.AdditiveBlending, depthWrite: false,
+}));
+particles.frustumCulled = false;
+scene.add(particles);
+const pData = []; // {vx,vy,vz,life,maxLife}
+for (let i = 0; i < MAX_PARTICLES; i++) {
+  pData.push({ vx: 0, vy: 0, vz: 0, life: 0, maxLife: 1 });
+  pPos[i * 3 + 1] = -100;
+}
+let pNext = 0;
+const tmpColor = new THREE.Color();
+
+function emit(x, y, z, color, n, spread, up, life) {
+  tmpColor.set(color);
+  for (let k = 0; k < n; k++) {
+    const i = pNext;
+    pNext = (pNext + 1) % MAX_PARTICLES;
+    pPos[i * 3] = x + (Math.random() - 0.5) * 0.3;
+    pPos[i * 3 + 1] = y + (Math.random() - 0.5) * 0.3;
+    pPos[i * 3 + 2] = z + (Math.random() - 0.5) * 0.3;
+    const d = pData[i];
+    d.vx = (Math.random() - 0.5) * spread;
+    d.vy = Math.random() * up;
+    d.vz = (Math.random() - 0.5) * spread;
+    d.maxLife = life * (0.6 + Math.random() * 0.8);
+    d.life = d.maxLife;
+    pCol[i * 3] = tmpColor.r;
+    pCol[i * 3 + 1] = tmpColor.g;
+    pCol[i * 3 + 2] = tmpColor.b;
+  }
+}
+
+function updateParticles(dt) {
+  for (let i = 0; i < MAX_PARTICLES; i++) {
+    const d = pData[i];
+    if (d.life <= 0) continue;
+    d.life -= dt;
+    if (d.life <= 0) { pPos[i * 3 + 1] = -100; continue; }
+    d.vy -= 6 * dt;
+    pPos[i * 3] += d.vx * dt;
+    pPos[i * 3 + 1] += d.vy * dt;
+    pPos[i * 3 + 2] += d.vz * dt;
+    if (pPos[i * 3 + 1] < 0.02) { pPos[i * 3 + 1] = 0.02; d.vy *= -0.4; }
+  }
+  pGeo.attributes.position.needsUpdate = true;
+  pGeo.attributes.color.needsUpdate = true;
+}
+
+// ---------- audio (tiny synth, no assets) ----------
+const AudioSys = {
+  ctx: null, master: null, muted: false,
+  init() {
+    if (this.ctx) return;
+    const C = window.AudioContext || window.webkitAudioContext;
+    if (!C) return;
+    this.ctx = new C();
+    this.master = this.ctx.createGain();
+    this.master.gain.value = 0.32;
+    this.master.connect(this.ctx.destination);
+  },
+  resume() { if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume(); },
+  beep(freq, dur, type = 'sine', vol = 0.5, slide = 0) {
+    if (!this.ctx || this.muted) return;
+    const t = this.ctx.currentTime;
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(freq, t);
+    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(40, freq + slide), t + dur);
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g); g.connect(this.master);
+    o.start(t); o.stop(t + dur + 0.02);
+  },
+  pickup() { this.beep(880, 0.12, 'triangle', 0.4, 660); },
+  power() { this.beep(520, 0.22, 'square', 0.22, 520); setTimeout(() => this.beep(780, 0.22, 'square', 0.2, 260), 90); },
+  whoosh() { this.beep(220, 0.14, 'sawtooth', 0.1, -140); },
+  shieldBreak() { this.beep(340, 0.3, 'square', 0.35, -260); },
+  crash() {
+    if (!this.ctx || this.muted) return;
+    const t = this.ctx.currentTime;
+    const len = Math.floor(this.ctx.sampleRate * 0.4);
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const s = this.ctx.createBufferSource();
+    s.buffer = buf;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.5, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
+    const f = this.ctx.createBiquadFilter();
+    f.type = 'lowpass'; f.frequency.value = 900;
+    s.connect(f); f.connect(g); g.connect(this.master);
+    s.start(t);
+    this.beep(90, 0.35, 'sine', 0.5, -40);
+  },
+};
+const muteBtn = document.getElementById('mute-btn');
+function setMuted(m) {
+  AudioSys.muted = m;
+  muteBtn.classList.toggle('off', m);
+  muteBtn.innerHTML = m ? '&#128263;' : '&#128266;';
+}
+muteBtn.addEventListener('click', () => { AudioSys.init(); setMuted(!AudioSys.muted); });
+
+// ---------- asset loading (Vi3W GLBs with procedural fallback) ----------
+const loader = new GLTFLoader();
+
+function normalizeGLB(gltf, targetHeight) {
+  const obj = gltf.scene;
+  const box = new THREE.Box3().setFromObject(obj);
+  const size = box.getSize(new THREE.Vector3());
+  const scale = targetHeight / Math.max(size.x, size.y, size.z);
+  obj.scale.setScalar(scale);
+  const box2 = new THREE.Box3().setFromObject(obj);
+  const center = box2.getCenter(new THREE.Vector3());
+  obj.position.sub(center);
+  obj.position.y += (box2.max.y - box2.min.y) / 2;
+  const group = new THREE.Group();
+  group.add(obj);
+  return group;
+}
+
+function fallbackRacer() {
+  const g = new THREE.Group();
+  const hullMat = new THREE.MeshStandardMaterial({ color: 0x18c8e8, metalness: 0.75, roughness: 0.22, emissive: 0x0a4a5a });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x111133, metalness: 0.9, roughness: 0.12 });
+  const glowMat = new THREE.MeshBasicMaterial({ color: 0x9ef0ff });
+  const pinkGlow = new THREE.MeshBasicMaterial({ color: 0xff7ad9 });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.4, 2.4), hullMat);
+  body.position.y = 0.55;
+  const nose = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.55, 1.1, 4, 1), hullMat);
+  nose.rotation.x = -Math.PI / 2;
+  nose.scale.z = 0.5;
+  nose.position.set(0, 0.55, -1.7);
+  const cockpit = new THREE.Mesh(new THREE.SphereGeometry(0.42, 16, 12), darkMat);
+  cockpit.scale.set(1, 0.55, 1.6);
+  cockpit.position.set(0, 0.82, 0.15);
+  const podL = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.26, 1.6), darkMat);
+  podL.position.set(-0.92, 0.45, 0.3);
+  const podR = podL.clone();
+  podR.position.x = 0.92;
+  const engineL = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.12, 0.12), pinkGlow);
+  engineL.position.set(-0.92, 0.45, 1.15);
+  const engineR = engineL.clone();
+  engineR.position.x = 0.92;
+  const underglow = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.06, 2.0), glowMat);
+  underglow.position.set(0, 0.3, 0);
+  g.add(body, nose, cockpit, podL, podR, engineL, engineR, underglow);
+  return g;
+}
+
+function fallbackCrate() {
+  const g = new THREE.Group();
+  const m = new THREE.Mesh(
+    new THREE.BoxGeometry(1.7, 1.7, 1.7),
+    new THREE.MeshStandardMaterial({ color: 0x9a6226, roughness: 0.85 })
+  );
+  m.position.y = 0.85;
+  const band = new THREE.Mesh(
+    new THREE.BoxGeometry(1.78, 0.22, 1.78),
+    new THREE.MeshStandardMaterial({ color: 0x3c3c46, metalness: 0.8, roughness: 0.4 })
+  );
+  band.position.y = 0.85;
+  g.add(m, band);
+  return g;
+}
+
+function fallbackCrystal() {
+  const g = new THREE.Group();
+  const m = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.55),
+    new THREE.MeshStandardMaterial({ color: 0xb46bff, emissive: 0x7a2bd0, emissiveIntensity: 1.4, roughness: 0.15, metalness: 0.2 })
+  );
+  m.position.y = 0.9;
+  m.name = 'spin';
+  g.add(m);
+  return g;
+}
+
+async function loadAsset(url, targetHeight, fallback) {
+  try {
+    const gltf = await loader.loadAsync(url);
+    return normalizeGLB(gltf, targetHeight);
+  } catch (e) {
+    console.warn('GLB missing, using placeholder:', url);
+    return fallback();
+  }
+}
+
+const [racerProto, crateProto, crystalProto] = await Promise.all([
+  loadAsset('./assets/hover-racer.glb', 1.5, fallbackRacer),
+  loadAsset('./assets/crate.glb', 1.7, fallbackCrate),
+  loadAsset('./assets/crystal.glb', 1.1, fallbackCrystal),
+]);
+
+function spinTarget(group) {
+  return group.getObjectByName('spin') || group;
+}
+
+// ---------- power-up prop ----------
+function makePowerUp(type) {
+  const spec = POWER_TYPES[type];
+  const g = new THREE.Group();
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(0.62, 0.1, 10, 24),
+    new THREE.MeshStandardMaterial({ color: spec.color, emissive: spec.color, emissiveIntensity: 0.9, metalness: 0.4, roughness: 0.3 })
+  );
+  ring.position.y = 1.0;
+  const core = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.32),
+    new THREE.MeshBasicMaterial({ color: 0xffffff })
+  );
+  core.position.y = 1.0;
+  core.name = 'spin';
+  g.add(ring, core);
+  return g;
+}
+
+// ---------- player ----------
+const player = racerProto.clone();
+player.position.set(0, 0, PLAYER_Z);
+player.rotation.y = Math.PI;
+scene.add(player);
+
+// shield bubble
+const shieldBubble = new THREE.Mesh(
+  new THREE.SphereGeometry(1.5, 20, 14),
+  new THREE.MeshBasicMaterial({ color: 0x8aff9e, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false })
+);
+shieldBubble.position.y = 0.8;
+shieldBubble.visible = false;
+player.add(shieldBubble);
+
+let laneIndex = 1;
+let targetX = LANES[laneIndex];
+
+// ---------- world objects ----------
+const obstacles = []; // {mesh, lane}
+const crystals = [];  // {mesh, lane, spin}
+const powerups = [];  // {mesh, type, spin}
+let spawnTimer = 0;
+let crystalTimer = 1.2;
+let powerTimer = 10;
+
+function spawnObstacleSet() {
+  const lanes = [0, 1, 2].sort(() => Math.random() - 0.5);
+  const count = Math.random() < 0.28 && speed > 20 ? 2 : 1;
+  for (let i = 0; i < count; i++) {
+    const lane = lanes[i];
+    const o = crateProto.clone();
+    o.position.set(LANES[lane], 0, SPAWN_Z);
+    o.rotation.y = Math.random() * Math.PI;
+    scene.add(o);
+    obstacles.push({ mesh: o, lane });
+  }
+}
+
+function spawnCrystalLine() {
+  const lane = Math.floor(Math.random() * 3);
+  for (let i = 0; i < 3; i++) {
+    const c = crystalProto.clone();
+    c.position.set(LANES[lane], 0, SPAWN_Z - i * 4);
+    scene.add(c);
+    crystals.push({ mesh: c, lane, spin: spinTarget(c) });
+  }
+}
+
+function spawnPowerUp() {
+  const types = Object.keys(POWER_TYPES);
+  const type = types[Math.floor(Math.random() * types.length)];
+  const lane = Math.floor(Math.random() * 3);
+  const m = makePowerUp(type);
+  m.position.set(LANES[lane], 0, SPAWN_Z);
+  scene.add(m);
+  powerups.push({ mesh: m, type, spin: spinTarget(m) });
+}
+
+// ---------- game state ----------
+let state = 'start'; // start | playing | dying | dead | paused
+let speed = START_SPEED;
+let score = 0;
+let crystalCount = 0;
+let best = parseInt(localStorage.getItem('crystal-dash-best') || '0', 10) || 0;
+let elapsed = 0;
+let timeScale = 1;
+let dieTimer = 0;
+let shakeTime = 0;
+let invuln = 0;
+const powers = { magnet: 0, shield: false, slow: 0 };
+
+const scoreEl = document.getElementById('score');
+const crystalsEl = document.getElementById('crystals');
+const bestEl = document.getElementById('best');
+const startOverlay = document.getElementById('start-overlay');
+const gameoverOverlay = document.getElementById('gameover-overlay');
+const pauseOverlay = document.getElementById('pause-overlay');
+const finalScoreEl = document.getElementById('final-score');
+const newBestEl = document.getElementById('new-best');
+const powerHud = document.getElementById('power-hud');
+const flashEl = document.getElementById('flash');
+bestEl.textContent = best;
+
+function flash(color, peak) {
+  flashEl.style.background = color;
+  flashEl.style.transition = 'none';
+  flashEl.style.opacity = String(peak);
+  requestAnimationFrame(() => {
+    flashEl.style.transition = 'opacity .45s ease-out';
+    flashEl.style.opacity = '0';
+  });
+}
+
+function popEl(el) {
+  el.classList.remove('pop');
+  void el.offsetWidth;
+  el.classList.add('pop');
+}
+
+function updatePowerHud() {
+  const chips = [];
+  if (powers.magnet > 0) chips.push(`<span class="chip">Magnet <b>${powers.magnet.toFixed(0)}s</b></span>`);
+  if (powers.shield) chips.push(`<span class="chip">Shield <b>on</b></span>`);
+  if (powers.slow > 0) chips.push(`<span class="chip">Slow-mo <b>${powers.slow.toFixed(0)}s</b></span>`);
+  powerHud.innerHTML = chips.join('');
+}
+
+function clearWorld() {
+  for (const o of obstacles) scene.remove(o.mesh);
+  for (const c of crystals) scene.remove(c.mesh);
+  for (const p of powerups) scene.remove(p.mesh);
+  obstacles.length = 0;
+  crystals.length = 0;
+  powerups.length = 0;
+}
+
+function startGame() {
+  AudioSys.init();
+  AudioSys.resume();
+  clearWorld();
+  laneIndex = 1;
+  targetX = LANES[1];
+  player.position.x = LANES[1];
+  player.rotation.set(0, Math.PI, 0);
+  player.visible = true;
+  speed = START_SPEED;
+  score = 0;
+  crystalCount = 0;
+  elapsed = 0;
+  timeScale = 1;
+  invuln = 0;
+  powers.magnet = 0;
+  powers.shield = false;
+  powers.slow = 0;
+  shieldBubble.visible = false;
+  spawnTimer = 0.8;
+  crystalTimer = 1.4;
+  powerTimer = 7;
+  scoreEl.textContent = '0';
+  crystalsEl.textContent = '0';
+  updatePowerHud();
+  state = 'playing';
+  startOverlay.classList.add('hidden');
+  gameoverOverlay.classList.add('hidden');
+  pauseOverlay.classList.add('hidden');
+  newBestEl.classList.add('hidden');
+}
+
+function endGame() {
+  state = 'dead';
+  const final = Math.floor(score + crystalCount * CRYSTAL_VALUE);
+  const isBest = final > best;
+  best = Math.max(best, final);
+  localStorage.setItem('crystal-dash-best', String(best));
+  bestEl.textContent = best;
+  finalScoreEl.textContent = `Score ${final}  ·  ${crystalCount} crystals`;
+  newBestEl.classList.toggle('hidden', !isBest);
+  gameoverOverlay.classList.remove('hidden');
+}
+
+function startDying() {
+  state = 'dying';
+  dieTimer = 0.9;
+  timeScale = 0.25;
+  shakeTime = 0.6;
+  AudioSys.crash();
+  flash('#ff2d55', 0.55);
+  emit(player.position.x, 0.9, player.position.z, 0xff7ad9, 60, 9, 7, 1.1);
+  emit(player.position.x, 0.9, player.position.z, 0x9ef0ff, 40, 7, 5, 0.9);
+  player.visible = false;
+}
+
+function pauseGame() {
+  if (state !== 'playing') return;
+  state = 'paused';
+  pauseOverlay.classList.remove('hidden');
+}
+function resumeGame() {
+  if (state !== 'paused') return;
+  AudioSys.resume();
+  state = 'playing';
+  pauseOverlay.classList.add('hidden');
+  clock.getDelta(); // drop the paused time
+}
+
+document.getElementById('start-btn').addEventListener('click', startGame);
+document.getElementById('restart-btn').addEventListener('click', startGame);
+document.getElementById('resume-btn').addEventListener('click', resumeGame);
+document.getElementById('pause-btn').addEventListener('click', () => {
+  if (state === 'playing') pauseGame();
+  else if (state === 'paused') resumeGame();
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) pauseGame();
+});
+
+// ---------- input ----------
+function move(dir) {
+  if (state !== 'playing') return;
+  const next = Math.min(2, Math.max(0, laneIndex + dir));
+  if (next !== laneIndex) {
+    laneIndex = next;
+    targetX = LANES[laneIndex];
+    AudioSys.whoosh();
+  }
+}
+
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') move(-1);
+  if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') move(1);
+  if (e.key === 'm' || e.key === 'M') { AudioSys.init(); setMuted(!AudioSys.muted); }
+  if (e.key === 'p' || e.key === 'P') { if (state === 'playing') pauseGame(); else resumeGame(); }
+  if ((e.key === ' ' || e.key === 'Enter') && (state === 'start' || state === 'dead')) startGame();
+  else if ((e.key === ' ' || e.key === 'Enter') && state === 'paused') resumeGame();
+});
+
+// touch: swipe to move, or quick tap on left/right half
+let touchX = null, touchY = null, touchT = 0;
+canvas.addEventListener('touchstart', (e) => {
+  touchX = e.touches[0].clientX;
+  touchY = e.touches[0].clientY;
+  touchT = performance.now();
+}, { passive: true });
+canvas.addEventListener('touchend', (e) => {
+  if (touchX === null) return;
+  const dx = e.changedTouches[0].clientX - touchX;
+  const dy = e.changedTouches[0].clientY - touchY;
+  const dt = performance.now() - touchT;
+  if (Math.abs(dx) > 24 && Math.abs(dx) > Math.abs(dy)) {
+    move(dx > 0 ? 1 : -1);
+  } else if (dt < 250 && Math.abs(dx) < 12 && Math.abs(dy) < 12 && state === 'playing') {
+    move(touchX > window.innerWidth / 2 ? 1 : -1);
+  }
+  touchX = null;
+}, { passive: true });
+
+startOverlay.addEventListener('touchend', (e) => { if (e.target.id !== 'start-btn') startGame(); });
+gameoverOverlay.addEventListener('touchend', (e) => { if (e.target.id !== 'restart-btn') startGame(); });
+pauseOverlay.addEventListener('touchend', (e) => { if (e.target.id !== 'resume-btn') resumeGame(); });
+
+// ---------- collision ----------
+function hit(a, b, w, d) {
+  return Math.abs(a.x - b.x) < w && Math.abs(a.z - b.z) < d;
+}
+
+// ---------- main loop ----------
+const clock = new THREE.Clock();
+
+function tick() {
+  requestAnimationFrame(tick);
+  const rawDt = Math.min(clock.getDelta(), 0.05);
+  const dt = rawDt * timeScale;
+
+  if (state === 'playing' || state === 'dying') {
+    elapsed += dt;
+    if (state === 'playing') {
+      speed = Math.min(MAX_SPEED, speed + SPEED_RAMP * dt);
+      score += rawDt * speed;
+      scoreEl.textContent = Math.floor(score + crystalCount * CRYSTAL_VALUE);
+
+      // power-up timers tick in real time
+      if (powers.magnet > 0) powers.magnet = Math.max(0, powers.magnet - rawDt);
+      if (powers.slow > 0) {
+        powers.slow = Math.max(0, powers.slow - rawDt);
+        timeScale = powers.slow > 0 ? 0.45 : 1;
+      }
+      if (invuln > 0) {
+        invuln = Math.max(0, invuln - rawDt);
+        player.visible = Math.floor(invuln * 10) % 2 === 0;
+        if (invuln === 0) player.visible = true;
+      }
+      updatePowerHud();
+
+      // player lane movement with tilt
+      player.position.x += (targetX - player.position.x) * Math.min(1, dt * 10);
+      player.rotation.z = (targetX - player.position.x) * -0.25;
+      player.position.y = Math.sin(elapsed * 6) * 0.05;
+
+      // engine trail
+      emit(player.position.x - 0.9, 0.45, player.position.z + 1.2, 0xff7ad9, 1, 0.6, 0.4, 0.35);
+      emit(player.position.x + 0.9, 0.45, player.position.z + 1.2, 0x9ef0ff, 1, 0.6, 0.4, 0.35);
+
+      // spawn
+      spawnTimer -= dt;
+      if (spawnTimer <= 0) {
+        spawnObstacleSet();
+        spawnTimer = Math.max(0.55, 1.5 - (speed - START_SPEED) * 0.035) * (0.85 + Math.random() * 0.4);
+      }
+      crystalTimer -= dt;
+      if (crystalTimer <= 0) {
+        spawnCrystalLine();
+        crystalTimer = 2.2 + Math.random() * 2.4;
+      }
+      powerTimer -= dt;
+      if (powerTimer <= 0) {
+        spawnPowerUp();
+        powerTimer = POWER_MIN_GAP + Math.random() * (POWER_MAX_GAP - POWER_MIN_GAP);
+      }
+    } else {
+      // dying: count down, then show the game-over screen
+      dieTimer -= rawDt;
+      if (dieTimer <= 0) {
+        timeScale = 1;
+        endGame();
+      }
+    }
+
+    // move world
+    const dz = speed * dt;
+    roadTex.offset.y -= dz * 0.0312;
+    for (const p of pillars) {
+      p.position.z += dz;
+      if (p.position.z > DESPAWN_Z) p.position.z -= 24 * 12;
+    }
+    // speed streaks: visible only near top speed
+    const streakAlpha = Math.max(0, (speed - 20) / (MAX_SPEED - 20)) * 0.7;
+    for (const s of streaks) {
+      s.material.opacity = streakAlpha;
+      s.position.z += dz * 2.2;
+      if (s.position.z > DESPAWN_Z) {
+        s.position.z = SPAWN_Z - Math.random() * 20;
+        s.position.x = (Math.random() < 0.5 ? -1 : 1) * (4.5 + Math.random() * 7);
+        s.position.y = 0.5 + Math.random() * 5;
+      }
+    }
+
+    for (let i = obstacles.length - 1; i >= 0; i--) {
+      const o = obstacles[i];
+      o.mesh.position.z += dz;
+      if (o.mesh.position.z > DESPAWN_Z) {
+        scene.remove(o.mesh);
+        obstacles.splice(i, 1);
+        continue;
+      }
+      if (state === 'playing' && invuln <= 0 && hit(o.mesh.position, player.position, 1.15, 1.35)) {
+        if (powers.shield) {
+          powers.shield = false;
+          shieldBubble.visible = false;
+          invuln = 1.5;
+          AudioSys.shieldBreak();
+          flash('#8aff9e', 0.35);
+          shakeTime = 0.35;
+          emit(o.mesh.position.x, 1, o.mesh.position.z, 0x8aff9e, 40, 8, 6, 0.9);
+          emit(o.mesh.position.x, 1, o.mesh.position.z, 0x9a6226, 30, 7, 5, 0.9);
+          scene.remove(o.mesh);
+          obstacles.splice(i, 1);
+          updatePowerHud();
+        } else {
+          startDying();
+        }
+      }
+    }
+
+    for (let i = crystals.length - 1; i >= 0; i--) {
+      const c = crystals[i];
+      c.mesh.position.z += dz;
+      c.spin.rotation.y += dt * 3;
+      // magnet pull
+      if (powers.magnet > 0 && state === 'playing') {
+        const dxp = player.position.x - c.mesh.position.x;
+        const dzp = player.position.z - c.mesh.position.z;
+        const dist = Math.hypot(dxp, dzp);
+        if (dist < 15) {
+          c.mesh.position.x += dxp * Math.min(1, dt * 8);
+          c.mesh.position.z += dzp * Math.min(1, dt * 8);
+        }
+      }
+      if (c.mesh.position.z > DESPAWN_Z) {
+        scene.remove(c.mesh);
+        crystals.splice(i, 1);
+        continue;
+      }
+      if (state === 'playing' && hit(c.mesh.position, player.position, 1.0, 1.0)) {
+        emit(c.mesh.position.x, 1, c.mesh.position.z, 0xd9a6ff, 18, 4, 4, 0.6);
+        scene.remove(c.mesh);
+        crystals.splice(i, 1);
+        crystalCount += 1;
+        crystalsEl.textContent = crystalCount;
+        popEl(crystalsEl);
+        AudioSys.pickup();
+      }
+    }
+
+    for (let i = powerups.length - 1; i >= 0; i--) {
+      const p = powerups[i];
+      p.mesh.position.z += dz;
+      p.spin.rotation.y += dt * 2.5;
+      p.mesh.children[0].rotation.x = Math.PI / 2 + Math.sin(elapsed * 2 + i) * 0.2;
+      if (p.mesh.position.z > DESPAWN_Z) {
+        scene.remove(p.mesh);
+        powerups.splice(i, 1);
+        continue;
+      }
+      if (state === 'playing' && hit(p.mesh.position, player.position, 1.2, 1.2)) {
+        const spec = POWER_TYPES[p.type];
+        if (p.type === 'magnet') powers.magnet = spec.dur;
+        if (p.type === 'slow') { powers.slow = spec.dur; timeScale = 0.45; }
+        if (p.type === 'shield') { powers.shield = true; shieldBubble.visible = true; }
+        emit(p.mesh.position.x, 1, p.mesh.position.z, spec.color, 30, 5, 5, 0.8);
+        flash('#' + new THREE.Color(spec.color).getHexString(), 0.18);
+        scene.remove(p.mesh);
+        powerups.splice(i, 1);
+        updatePowerHud();
+        AudioSys.power();
+      }
+    }
+
+    updateParticles(dt);
+
+    // camera: speed shake + crash shake
+    const speedShake = (speed - START_SPEED) / (MAX_SPEED - START_SPEED);
+    let sx = (Math.random() - 0.5) * 0.06 * speedShake;
+    let sy = 0;
+    if (shakeTime > 0) {
+      shakeTime -= rawDt;
+      sx += (Math.random() - 0.5) * 0.5;
+      sy += (Math.random() - 0.5) * 0.4;
+    }
+    camera.position.x = sx + player.position.x * 0.22;
+    camera.position.y = 5.2 + sy;
+    camera.lookAt(player.position.x * 0.4, 1.2, -8);
+  } else if (state !== 'paused') {
+    roadTex.offset.y -= rawDt * 0.35;
+    player.rotation.y += rawDt * 0.4;
+    updateParticles(rawDt);
+  }
+
+  renderer.render(scene, camera);
+}
+tick();
