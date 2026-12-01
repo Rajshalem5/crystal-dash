@@ -438,6 +438,8 @@ const powers = { magnet: 0, shield: false, slow: 0 };
 let distance = 0;      // metres run
 let zoneIdx = 0;
 let lastMoveT = -9;
+let combo = 0, comboT = 0, nearMisses = 0, bestCombo = 0, bonusScore = 0;
+const mult = () => Math.min(5, 1 + Math.floor(combo / 5));
 const ZONE_LEN = 300;
 // camera rigs the camera glides between as you run further
 const CAM_RIGS = [
@@ -446,6 +448,8 @@ const CAM_RIGS = [
   { name: 'HIGH VIEW',y: 8.0, z: 10.5,x: 0,    look: 0.4, fov: 60 },
   { name: 'SHOULDER', y: 4.2, z: 7.6, x: 2.6,  look: 1.1, fov: 68 },
 ];
+const ZONE_COLORS = [0x0b0620, 0x041f2b, 0x2b0a1f, 0x24180a];
+const bgTarget = new THREE.Color(ZONE_COLORS[0]);
 const camState = { y: 5.2, z: 8.5, x: 0, look: 1.2, fov: 62, roll: 0 };
 
 const scoreEl = document.getElementById('score');
@@ -458,6 +462,9 @@ const finalScoreEl = document.getElementById('final-score');
 const newBestEl = document.getElementById('new-best');
 const powerHud = document.getElementById('power-hud');
 const flashEl = document.getElementById('flash');
+const comboEl = document.getElementById('combo');
+const popupsEl = document.getElementById('popups');
+const statsEl = document.getElementById('run-stats');
 const zoneEl = document.getElementById('zone');
 const bannerEl = document.getElementById('banner');
 bestEl.textContent = best;
@@ -508,8 +515,12 @@ function startGame() {
   score = 0;
   distance = 0;
   zoneIdx = 0;
+  scene.background.setHex(ZONE_COLORS[0]); scene.fog.color.setHex(ZONE_COLORS[0]);
+  combo = 0; comboT = 0; nearMisses = 0; bestCombo = 0;
+  comboEl.textContent = 'x1';
   zoneEl.textContent = '1';
   crystalCount = 0;
+  bonusScore = 0;
   elapsed = 0;
   timeScale = 1;
   invuln = 0;
@@ -532,12 +543,13 @@ function startGame() {
 
 function endGame() {
   state = 'dead';
-  const final = Math.floor(score + crystalCount * CRYSTAL_VALUE);
+  const final = Math.floor(score + bonusScore + crystalCount * CRYSTAL_VALUE);
   const isBest = final > best;
   best = Math.max(best, final);
   localStorage.setItem('crystal-dash-best', String(best));
   bestEl.textContent = best;
-  finalScoreEl.textContent = `Score ${final}  ·  ${crystalCount} crystals`;
+  finalScoreEl.textContent = `Score ${final}  ·  ${crystalCount} crystals  ·  ${Math.floor(distance)} m`;
+  statsEl.textContent = `Best combo ${bestCombo}  ·  Near misses ${nearMisses}  ·  Zone ${zoneIdx + 1}`;
   newBestEl.classList.toggle('hidden', !isBest);
   gameoverOverlay.classList.remove('hidden');
 }
@@ -554,6 +566,20 @@ function startDying() {
   player.visible = false;
 }
 
+function popup(text, color) {
+  const d = document.createElement('div');
+  d.className = 'popup'; d.textContent = text; if (color) d.style.color = color;
+  d.style.left = (40 + Math.random() * 20) + '%';
+  popupsEl.appendChild(d);
+  setTimeout(() => d.remove(), 1000);
+}
+function addCombo(n) {
+  const before = mult();
+  combo += n; comboT = 3.2; bestCombo = Math.max(bestCombo, combo);
+  comboEl.textContent = 'x' + mult();
+  popEl(comboEl);
+  if (mult() > before) { popup('COMBO x' + mult(), '#ff7ad9'); AudioSys.power(); }
+}
 function onZoneChange() {
   zoneEl.textContent = String(zoneIdx + 1);
   const rig = CAM_RIGS[zoneIdx % CAM_RIGS.length];
@@ -598,6 +624,7 @@ function move(dir) {
     laneIndex = next;
     targetX = LANES[laneIndex];
     AudioSys.whoosh();
+    lastMoveT = elapsed;
   }
 }
 
@@ -655,7 +682,7 @@ function tick() {
       distance += dt * speed;
       const zi = Math.floor(distance / ZONE_LEN);
       if (zi !== zoneIdx) { zoneIdx = zi; onZoneChange(); }
-      scoreEl.textContent = Math.floor(score + crystalCount * CRYSTAL_VALUE);
+      scoreEl.textContent = Math.floor(score + bonusScore + crystalCount * CRYSTAL_VALUE);
 
       // power-up timers tick in real time
       if (powers.magnet > 0) powers.magnet = Math.max(0, powers.magnet - rawDt);
@@ -669,6 +696,10 @@ function tick() {
         if (invuln === 0) player.visible = true;
       }
       updatePowerHud();
+      if (combo > 0) {
+        comboT -= rawDt;
+        if (comboT <= 0) { combo = 0; comboEl.textContent = 'x1'; }
+      }
 
       // player lane movement with tilt
       player.position.x += (targetX - player.position.x) * Math.min(1, dt * 10);
@@ -726,6 +757,17 @@ function tick() {
     for (let i = obstacles.length - 1; i >= 0; i--) {
       const o = obstacles[i];
       o.mesh.position.z += dz;
+      if (state === 'playing' && !o.passed && o.mesh.position.z > -1.5) {
+        o.minDx = Math.min(o.minDx ?? 9, Math.abs(o.mesh.position.x - player.position.x));
+      }
+      if (state === 'playing' && !o.passed && o.mesh.position.z > 1.4) {
+        o.passed = true;
+        if (o.minDx < 1.9 && elapsed - lastMoveT < 0.7) {
+          nearMisses += 1; bonusScore += 20;
+          addCombo(2);
+          popup('NEAR MISS +20', '#ffd166'); AudioSys.pickup();
+        }
+      }
       if (o.mesh.position.z > DESPAWN_Z) {
         scene.remove(o.mesh);
         obstacles.splice(i, 1);
@@ -774,6 +816,8 @@ function tick() {
         scene.remove(c.mesh);
         crystals.splice(i, 1);
         crystalCount += 1;
+        bonusScore += CRYSTAL_VALUE * (mult() - 1);
+        addCombo(1);
         crystalsEl.textContent = crystalCount;
         popEl(crystalsEl);
         AudioSys.pickup();
@@ -815,6 +859,9 @@ function tick() {
       sx += (Math.random() - 0.5) * 0.5;
       sy += (Math.random() - 0.5) * 0.4;
     }
+    bgTarget.setHex(ZONE_COLORS[zoneIdx % ZONE_COLORS.length]);
+    scene.background.lerp(bgTarget, Math.min(1, rawDt * 1.2));
+    scene.fog.color.copy(scene.background);
     const rig = CAM_RIGS[zoneIdx % CAM_RIGS.length];
     const k = Math.min(1, rawDt * 1.6);
     const sp = (speed - START_SPEED) / (MAX_SPEED - START_SPEED);
@@ -846,6 +893,11 @@ window.__cd = {
   get state() { return state; }, get score() { return score; }, get distance() { return distance; },
   get zone() { return zoneIdx; }, get speed() { return speed; }, get fov() { return camera.fov; },
   get camY() { return camera.position.y; }, get camX() { return camera.position.x; },
-  get combo() { return typeof combo === 'undefined' ? 0 : combo; },
+  get combo() { return combo; }, get near() { return nearMisses; }, get bonus() { return bonusScore; }, get mult() { return mult(); },
+  get bg() { return scene.background.getHexString(); },
   jumpTo(d) { distance = d; },
+  dropCrystals(n) { for (let i = 0; i < n; i++) { const c = crystalProto.clone(); c.position.set(player.position.x, 0, -0.3 - i * 0.05); scene.add(c); crystals.push({ mesh: c, lane: laneIndex, spin: spinTarget(c) }); } },
+  dropObstacle(lane, z) { const o = crateProto.clone(); o.position.set(LANES[lane], 0, z); scene.add(o); obstacles.push({ mesh: o, lane }); },
+  clearObstacles() { for (const o of obstacles) scene.remove(o.mesh); obstacles.length = 0; spawnTimer = 99; },
+  get lane() { return laneIndex; },
 };
