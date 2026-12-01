@@ -265,7 +265,14 @@ muteBtn.addEventListener('click', () => { AudioSys.init(); setMuted(!AudioSys.mu
 const musicBtn = document.getElementById('music-btn');
 const songInput = document.getElementById('song-input');
 const trackEl = document.getElementById('track-name');
+const ZONE_TRACKS = [
+  { name: 'Zone 1: Neon Drift', bpm: 124, roots: [57, 53, 48, 55], arp: [0, 7, 12, 7, 15, 12, 7, 12], lead: 'triangle', lv: 0.16 },
+  { name: 'Zone 2: Pulse Tunnel', bpm: 132, roots: [52, 48, 55, 50], arp: [0, 3, 7, 12, 7, 3, 12, 15], lead: 'square', lv: 0.07 },
+  { name: 'Zone 3: Red Shift', bpm: 140, roots: [45, 53, 48, 52], arp: [0, 3, 7, 12, 15, 12, 7, 3], lead: 'sawtooth', lv: 0.07 },
+  { name: 'Zone 4: Starlight', bpm: 148, roots: [57, 60, 55, 52], arp: [0, 12, 7, 12, 0, 15, 12, 19], lead: 'triangle', lv: 0.2 },
+];
 const Music = {
+  zone: 0, list: [], idx: 0, urls: [],
   on: localStorage.getItem('crystal-dash-music') !== 'off',
   mode: 'synth', // synth | file
   bus: null, analyser: null, data: null, el: null, srcNode: null, url: null,
@@ -300,34 +307,47 @@ const Music = {
   },
   label() {
     musicBtn.classList.toggle('off', !this.on);
-    trackEl.textContent = !this.on ? 'Music off' : (this.mode === 'file' ? 'Your song: ' + this.name : 'Original synth track');
+    trackEl.textContent = !this.on ? 'Music off' : (this.mode === 'file' ? 'Your song ' + (this.idx + 1) + '/' + this.list.length + ': ' + this.name : ZONE_TRACKS[this.zone % 4].name);
   },
-  loadFile(file) {
+  loadFiles(files) {
     AudioSys.init(); AudioSys.resume(); this.setup();
-    if (!this.bus) return;
+    if (!this.bus || !files.length) return;
     this.stop();
-    if (this.url) URL.revokeObjectURL(this.url);
-    this.url = URL.createObjectURL(file);
+    this.urls.forEach((u) => URL.revokeObjectURL(u));
+    this.urls = files.map((f) => URL.createObjectURL(f));
+    this.list = files.map((f, i) => ({ url: this.urls[i], name: f.name.replace(/\.[^.]+$/, '').slice(0, 40) }));
     if (!this.el) {
-      this.el = new Audio(); this.el.loop = true; this.el.crossOrigin = 'anonymous';
+      this.el = new Audio(); this.el.crossOrigin = 'anonymous';
       this.srcNode = AudioSys.ctx.createMediaElementSource(this.el);
       this.srcNode.connect(this.bus);
+      this.el.addEventListener('ended', () => { if (this.list.length > 1) this.setTrack((this.idx + 1) % this.list.length, false); });
     }
-    this.el.src = this.url;
-    this.mode = 'file'; this.name = file.name.replace(/\.[^.]+$/, '').slice(0, 40);
+    this.mode = 'file'; this.setTrack(this.zone % this.list.length, true);
     this.on = true; localStorage.setItem('crystal-dash-music', 'on');
     this.start();
+  },
+  setTrack(i, instant) {
+    this.idx = i; const t = this.list[i]; this.name = t.name;
+    this.el.loop = this.list.length === 1;
+    const go = () => { this.el.src = t.url; if (this.playing) this.el.play().catch(() => {}); this.fade(1); this.label(); };
+    if (instant || !this.playing) go(); else { this.fade(0); setTimeout(go, 400); }
+  },
+  fade(to) { if (!this.bus) return; const g = this.bus.gain, c = AudioSys.ctx; g.cancelScheduledValues(c.currentTime); g.setTargetAtTime(to * 0.55, c.currentTime, 0.12); },
+  setZone(z) {
+    this.zone = z;
+    if (this.mode === 'file') { if (this.list.length > 1) this.setTrack(z % this.list.length, false); return; }
+    this.fade(0); setTimeout(() => { this.step = 0; if (this.playing && AudioSys.ctx) this.nextT = AudioSys.ctx.currentTime + 0.05; this.fade(1); this.label(); }, 400);
   },
   useSynth() { this.stop(); this.mode = 'synth'; this.on = true; this.start(); },
   // --- tiny step sequencer (original 124 BPM loop in A minor) ---
   schedule() {
     const c = AudioSys.ctx; if (!c) return;
-    const spb = 60 / 124 / 4;
+    const spb = 60 / ZONE_TRACKS[this.zone % 4].bpm / 4;
     while (this.nextT < c.currentTime + 0.35) { this.playStep(this.step, this.nextT); this.nextT += spb; this.step = (this.step + 1) % 64; }
   },
   playStep(s, t) {
     const c = AudioSys.ctx, bar = Math.floor(s / 16) % 4, st = s % 16;
-    const roots = [57, 53, 48, 55]; // A F C G
+    const T = ZONE_TRACKS[this.zone % 4], roots = T.roots;
     const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
     const env = (g, a, d, v) => { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + d); };
     const osc = (type, f, dur, v, dest, f2) => {
@@ -349,8 +369,8 @@ const Music = {
       o.type = 'sawtooth'; o.frequency.value = f; lp.type = 'lowpass'; lp.frequency.value = 380; env(g, 0.01, 0.2, 0.32);
       o.connect(lp); lp.connect(g); g.connect(this.bus); o.start(t); o.stop(t + 0.3);
     }
-    const arp = [0, 7, 12, 7, 15, 12, 7, 12]; // pluck arpeggio
-    if (st % 2 === 0) osc('triangle', hz(roots[bar] + 12 + arp[(st / 2) % 8]), 0.25, 0.16, this.bus);
+    const arp = T.arp;
+    if (st % 2 === 0) osc(T.lead, hz(roots[bar] + 12 + arp[(st / 2) % 8]), 0.25, T.lv, this.bus);
     if (st === 0) { // pad
       for (const iv of [0, 3, 7]) osc('sawtooth', hz(roots[bar] + iv + (bar === 1 || bar === 2 ? 4 - 3 * (iv === 3 ? 1 : 0) : 0)), 1.9, 0.045, this.bus);
     }
@@ -372,7 +392,7 @@ const Music = {
 };
 musicBtn.addEventListener('click', () => { Music.toggle(); });
 document.getElementById('song-btn').addEventListener('click', () => songInput.click());
-songInput.addEventListener('change', () => { if (songInput.files[0]) Music.loadFile(songInput.files[0]); songInput.value = ''; });
+songInput.addEventListener('change', () => { if (songInput.files.length) Music.loadFiles([...songInput.files]); songInput.value = ''; });
 document.getElementById('synth-btn').addEventListener('click', () => Music.useSynth());
 Music.label();
 
@@ -689,6 +709,7 @@ function startGame() {
   playerY = 0; velY = 0; sliding = 0; jumps = 0; slides = 0;
   player.scale.y = 1;
   zoneIdx = 0;
+  if (Music.zone !== 0) { Music.zone = 0; if (Music.mode === 'file' && Music.list.length > 1) Music.setTrack(0, true); Music.label(); }
   scene.background.setHex(ZONE_COLORS[0]); scene.fog.color.setHex(ZONE_COLORS[0]);
   combo = 0; comboT = 0; nearMisses = 0; bestCombo = 0;
   comboEl.textContent = 'x1';
@@ -847,6 +868,7 @@ function checkMissions() {
 refillMissions(); renderMissions(); renderSkins();
 
 function onZoneChange() {
+  Music.setZone(zoneIdx);
   zoneEl.textContent = String(zoneIdx + 1);
   const rig = CAM_RIGS[zoneIdx % CAM_RIGS.length];
   showBanner('ZONE ' + (zoneIdx + 1), rig.name + ' CAM');
@@ -1205,7 +1227,7 @@ window.__cd = {
   dropObstacle(lane, z) { addObstacle('crate', lane, z, false); },
   clearObstacles() { for (const o of obstacles) scene.remove(o.mesh); obstacles.length = 0; spawnTimer = 99; },
   get lane() { return laneIndex; },
-  get music() { return { mode: Music.mode, on: Music.on, playing: Music.playing, beats: Music.beats, energy: Music.energy, pulse: Music.pulse, name: Music.name || '', ctx: AudioSys.ctx && AudioSys.ctx.state }; },
+  get music() { return { mode: Music.mode, on: Music.on, playing: Music.playing, beats: Music.beats, energy: Music.energy, pulse: Music.pulse, name: Music.name || '', zone: Music.zone, idx: Music.idx, tracks: Music.list.length, ctx: AudioSys.ctx && AudioSys.ctx.state }; },
   obstacles() { return obstacles.map((o) => ({ type: o.type, x: o.mesh.position.x, z: o.mesh.position.z, halfW: o.halfW })); },
   crystalsAhead() { return crystals.map((c) => ({ x: c.mesh.position.x, z: c.mesh.position.z })); },
   get px() { return player.position.x; },

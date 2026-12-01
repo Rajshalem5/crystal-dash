@@ -36,3 +36,11 @@ Serve the folder with any static server, for example `python3 -m http.server`, a
 - No copyrighted tracks (for example Alan Walker's) are included or hosted. Load them yourself from your own files if you own them.
 - An AnalyserNode reads bass and overall energy. Beats pulse the camera FOV, lights and pillar glow, burst particles, and nudge speed up slightly. Every 8th beat drops a crystal line.
 - Tested with a synthetic test tone and the built-in track, not with commercial songs. Beat detection on real songs will vary.
+
+### Music per zone and playlists
+- The original synthesized music has 4 variations (one per 300 m zone: different tempo, chords and lead sound). It dips and switches when you enter a new zone.
+- "Load your songs" takes several audio files at once. They play as a playlist, and the track changes with each zone. Files stay on your device; nothing is uploaded or stored.
+- NCS (NoCopyrightSounds) tracks are not bundled. NCS's usage policy (https://ncs.io/usage-policy) covers free use in creators' videos and streams only. For games it says to request a licence (https://ncs.io/help/can-i-use-ncs-music-in-my-game), so we did not include any.
+
+### Performance
+- On phones the render resolution is capped at 1.25x, antialiasing is off, and resolution drops automatically if frames run slow. Audio scheduling uses a longer lookahead and a shared noise buffer to avoid crackle and garbage-collection hiccups.
