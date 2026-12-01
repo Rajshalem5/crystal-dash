@@ -31,6 +31,8 @@ Serve the folder with any static server, for example `python3 -m http.server`, a
 `window.__cd` in `game.js` is a small test hook used for automated browser tests.
 
 ## Music (added)
+The default music is the song "Eternal", hosted with the game (media/eternal.mp3, 128 kbps). The synthesized zone tracks in the code are kept as the engine's fallback.
+
 - The built-in track is an original loop synthesized live in the browser with WebAudio oscillators and noise (about 124 BPM). No samples, no recordings, no third-party audio files.
 - "Load your song" plays an audio file from your own device. It is read locally through the browser, never uploaded, never stored on the site or in this repo.
 - No copyrighted tracks (for example Alan Walker's) are included or hosted. Load them yourself from your own files if you own them.
@@ -56,7 +58,7 @@ These files are Draco-compressed and are served by the live site only. They are 
 On phones the start screen now starts below the pause/music/mute buttons so they no longer cover the title.
 
 ### Remembered song (this device only)
-A song you load is saved in your own browser (IndexedDB) and becomes the default music on that device next time, until you tap "Reset to original". It is never uploaded, never sent to the site, and never in this repo. Visitors who haven't loaded a song get the original synthesized zone tracks. Each device keeps its own copy; clearing site data also clears it.
+A song you load is saved in your own browser (IndexedDB) and becomes the default music on that device next time, until you tap "Reset to original" (which goes back to Eternal). It is never uploaded, never sent to the site, and never in this repo. Visitors who haven't loaded a song get the original synthesized zone tracks. Each device keeps its own copy; clearing site data also clears it.
 
 ### Song cues (cinematic moments)
 `game.js` has an easy-to-edit `CUES` list: at a song timestamp (`t`, seconds) for `dur` seconds, an effect (`fx`) runs, driven by the audio's play position. Effects: `driftSwoop` (camera swoops sideways and low, ship rolls into a drift, light flash) and `slowOrbit` (slow motion, camera orbits the ship). Current cues: 0:57 for 3 s and 2:16 for 5 s. Cues only run for a loaded song whose name matches `CUE_SONG_MATCH`, so other songs don't get them at random moments. For fairness, no new obstacles spawn for 6.5 s before a cue and collisions are ignored while a cue is active.

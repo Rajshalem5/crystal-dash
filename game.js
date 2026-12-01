@@ -343,20 +343,27 @@ const Music = {
     try {
       const db = await this.idb();
       const rows = await new Promise((res, rej) => { const q = db.transaction('songs').objectStore('songs').getAll(); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
-      if (!rows.length) return;
+      if (!rows.length) { this.useDefault(); return; }
       rows.sort((a, b) => a.i - b.i);
       this.urls = rows.map((r) => URL.createObjectURL(r.blob));
       this.list = rows.map((r, i) => ({ url: this.urls[i], name: r.name.replace(/\.[^.]+$/, '').slice(0, 40) }));
       this.mode = 'file'; this.idx = 0; this.name = this.list[0].name; this.saved = true;
       this.label();
-    } catch (e) { /* no saved song */ }
+    } catch (e) { this.useDefault(); }
+  },
+  // default for everyone: the bundled song "Eternal" (media/eternal.mp3)
+  useDefault() {
+    this.list = [{ url: 'media/eternal.mp3', name: 'Eternal' }];
+    this.mode = 'file'; this.idx = 0; this.name = 'Eternal'; this.saved = false;
+    if (this.el) { this.el.loop = true; if (this.playing) { this.el.src = this.list[0].url; this.el.play().catch(() => {}); } }
+    this.label();
   },
   async resetToOriginal() {
     this.stop();
     try { const db = await this.idb(); await new Promise((res) => { const tx = db.transaction('songs', 'readwrite'); tx.objectStore('songs').clear(); tx.oncomplete = res; tx.onerror = res; }); } catch (e) {}
     this.urls.forEach((u) => URL.revokeObjectURL(u)); this.urls = []; this.list = []; this.saved = false;
     if (this.el) { this.el.removeAttribute('src'); this.el.load(); }
-    this.mode = 'synth'; this.on = true; this.fade(1); this.start(); this.label();
+    this.useDefault(); this.on = true; this.fade(1); this.start(); this.label();
   },
   loadFiles(files) {
     AudioSys.init(); AudioSys.resume(); this.setup();
@@ -1371,6 +1378,7 @@ window.__cd = {
   clearObstacles() { for (const o of obstacles) scene.remove(o.mesh); obstacles.length = 0; spawnTimer = 99; },
   get lane() { return laneIndex; },
   get cue() { return { now: Cues.now, active: Cues.active ? Cues.active.fx : null, p: Cues.p, quiet: Cues.quiet, fired: Cues.fired }; },
+  musicDbg() { const e = Music.el; return e ? { src: e.src, t: e.currentTime, d: e.duration, paused: e.paused, err: e.error && e.error.code, rs: e.readyState } : null; },
   setSongTime(t) { if (Music.el) Music.el.currentTime = t; },
   get music() { return { mode: Music.mode, on: Music.on, playing: Music.playing, beats: Music.beats, energy: Music.energy, pulse: Music.pulse, name: Music.name || '', zone: Music.zone, idx: Music.idx, tracks: Music.list.length, saved: !!Music.saved, ctx: AudioSys.ctx && AudioSys.ctx.state }; },
   obstacles() { return obstacles.map((o) => ({ type: o.type, x: o.mesh.position.x, z: o.mesh.position.z, halfW: o.halfW })); },
