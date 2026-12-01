@@ -59,6 +59,23 @@
     background: #ff2d55; opacity: 0; transition: opacity .45s ease-out;
   }
 
+  #banner {
+    position: fixed; top: 28%; left: 0; right: 0; text-align: center; pointer-events: none; z-index: 7;
+    font-size: clamp(30px, 8vw, 60px); font-weight: 800; letter-spacing: .12em; opacity: 0;
+    background: linear-gradient(90deg, #6ee7ff, #c084fc, #ff7ad9);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(0 0 18px rgba(140,90,255,.6));
+  }
+  #banner small { display: block; font-size: .28em; letter-spacing: .3em; color: #cfc6ee; -webkit-text-fill-color: #cfc6ee; }
+  #banner.show { animation: banner 1.8s ease-out; }
+  @keyframes banner { 0% { opacity: 0; transform: scale(.7); } 15% { opacity: 1; transform: scale(1.05); } 70% { opacity: 1; } 100% { opacity: 0; transform: scale(1); } }
+  #popups { position: fixed; inset: 0; pointer-events: none; z-index: 7; }
+  .popup {
+    position: absolute; left: 50%; top: 58%; transform: translateX(-50%);
+    font-size: 18px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase;
+    color: #ffd166; text-shadow: 0 2px 12px rgba(0,0,0,.7); animation: rise 1s ease-out forwards; white-space: nowrap;
+  }
+  @keyframes rise { from { opacity: 1; margin-top: 0; } to { opacity: 0; margin-top: -70px; } }
   .overlay {
     position: fixed; inset: 0; display: flex; flex-direction: column;
     align-items: center; justify-content: center; gap: 18px;
@@ -105,6 +122,7 @@
 
 <div class="hud">
   <span>Score <b id="score">0</b></span>
+  <span>Zone <b id="zone">1</b></span>
   <span class="crystal-count">Crystals <b id="crystals">0</b></span>
   <span>Best <b id="best">0</b></span>
 </div>
@@ -112,6 +130,8 @@
 <div class="icon-btn" id="pause-btn" title="Pause (P)">&#10073;&#10073;</div>
 <div class="icon-btn" id="mute-btn" title="Mute (M)">&#128266;</div>
 <div id="flash"></div>
+<div id="banner"></div>
+<div id="popups"></div>
 
 <div class="overlay" id="start-overlay">
   <div class="title">CRYSTAL DASH</div>

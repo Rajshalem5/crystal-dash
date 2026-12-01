@@ -435,6 +435,18 @@ let dieTimer = 0;
 let shakeTime = 0;
 let invuln = 0;
 const powers = { magnet: 0, shield: false, slow: 0 };
+let distance = 0;      // metres run
+let zoneIdx = 0;
+let lastMoveT = -9;
+const ZONE_LEN = 300;
+// camera rigs the camera glides between as you run further
+const CAM_RIGS = [
+  { name: 'CHASE',    y: 5.2, z: 8.5, x: 0,    look: 1.2, fov: 62 },
+  { name: 'LOW RIDE', y: 3.0, z: 6.6, x: 0,    look: 1.0, fov: 70 },
+  { name: 'HIGH VIEW',y: 8.0, z: 10.5,x: 0,    look: 0.4, fov: 60 },
+  { name: 'SHOULDER', y: 4.2, z: 7.6, x: 2.6,  look: 1.1, fov: 68 },
+];
+const camState = { y: 5.2, z: 8.5, x: 0, look: 1.2, fov: 62, roll: 0 };
 
 const scoreEl = document.getElementById('score');
 const crystalsEl = document.getElementById('crystals');
@@ -446,6 +458,8 @@ const finalScoreEl = document.getElementById('final-score');
 const newBestEl = document.getElementById('new-best');
 const powerHud = document.getElementById('power-hud');
 const flashEl = document.getElementById('flash');
+const zoneEl = document.getElementById('zone');
+const bannerEl = document.getElementById('banner');
 bestEl.textContent = best;
 
 function flash(color, peak) {
@@ -492,6 +506,9 @@ function startGame() {
   player.visible = true;
   speed = START_SPEED;
   score = 0;
+  distance = 0;
+  zoneIdx = 0;
+  zoneEl.textContent = '1';
   crystalCount = 0;
   elapsed = 0;
   timeScale = 1;
@@ -535,6 +552,18 @@ function startDying() {
   emit(player.position.x, 0.9, player.position.z, 0xff7ad9, 60, 9, 7, 1.1);
   emit(player.position.x, 0.9, player.position.z, 0x9ef0ff, 40, 7, 5, 0.9);
   player.visible = false;
+}
+
+function onZoneChange() {
+  zoneEl.textContent = String(zoneIdx + 1);
+  const rig = CAM_RIGS[zoneIdx % CAM_RIGS.length];
+  showBanner('ZONE ' + (zoneIdx + 1), rig.name + ' CAM');
+  AudioSys.power();
+  flash('#c084fc', 0.25);
+}
+function showBanner(t, sub) {
+  bannerEl.innerHTML = t + '<small>' + sub + '</small>';
+  bannerEl.classList.remove('show'); void bannerEl.offsetWidth; bannerEl.classList.add('show');
 }
 
 function pauseGame() {
@@ -623,6 +652,9 @@ function tick() {
     if (state === 'playing') {
       speed = Math.min(MAX_SPEED, speed + SPEED_RAMP * dt);
       score += rawDt * speed;
+      distance += dt * speed;
+      const zi = Math.floor(distance / ZONE_LEN);
+      if (zi !== zoneIdx) { zoneIdx = zi; onZoneChange(); }
       scoreEl.textContent = Math.floor(score + crystalCount * CRYSTAL_VALUE);
 
       // power-up timers tick in real time
@@ -783,9 +815,22 @@ function tick() {
       sx += (Math.random() - 0.5) * 0.5;
       sy += (Math.random() - 0.5) * 0.4;
     }
-    camera.position.x = sx + player.position.x * 0.22;
-    camera.position.y = 5.2 + sy;
-    camera.lookAt(player.position.x * 0.4, 1.2, -8);
+    const rig = CAM_RIGS[zoneIdx % CAM_RIGS.length];
+    const k = Math.min(1, rawDt * 1.6);
+    const sp = (speed - START_SPEED) / (MAX_SPEED - START_SPEED);
+    camState.y += (rig.y - sp * 0.5 - camState.y) * k;
+    camState.z += (rig.z + sp * 1.2 - camState.z) * k;
+    camState.x += (rig.x - camState.x) * k;
+    camState.look += (rig.look - camState.look) * k;
+    camState.fov += (rig.fov + sp * 12 - camState.fov) * k;
+    const lean = targetX - player.position.x;
+    camState.roll += (-lean * 0.035 - camState.roll) * Math.min(1, rawDt * 6);
+    if (Math.abs(camera.fov - camState.fov) > 0.05) { camera.fov = camState.fov; camera.updateProjectionMatrix(); }
+    camera.position.x = sx + camState.x + player.position.x * 0.22;
+    camera.position.y = camState.y + sy;
+    camera.position.z = camState.z;
+    camera.lookAt(camState.x * 0.3 + player.position.x * 0.4, camState.look, -8 - sp * 6);
+    camera.rotateZ(camState.roll);
   } else if (state !== 'paused') {
     roadTex.offset.y -= rawDt * 0.35;
     player.rotation.y += rawDt * 0.4;
@@ -795,3 +840,12 @@ function tick() {
   renderer.render(scene, camera);
 }
 tick();
+
+// test hook (read-only state + zone jump for automated tests)
+window.__cd = {
+  get state() { return state; }, get score() { return score; }, get distance() { return distance; },
+  get zone() { return zoneIdx; }, get speed() { return speed; }, get fov() { return camera.fov; },
+  get camY() { return camera.position.y; }, get camX() { return camera.position.x; },
+  get combo() { return typeof combo === 'undefined' ? 0 : combo; },
+  jumpTo(d) { distance = d; },
+};
