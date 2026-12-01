@@ -547,6 +547,7 @@ function clearWorld() {
 function startGame() {
   AudioSys.init();
   AudioSys.resume();
+  refillMissions(); renderMissions();
   clearWorld();
   laneIndex = 1;
   targetX = LANES[1];
@@ -595,8 +596,10 @@ function endGame() {
   finalScoreEl.textContent = `Score ${final}  ·  ${crystalCount} crystals  ·  ${Math.floor(distance)} m`;
   statsEl.textContent = `Jumps ${jumps}  ·  Slides ${slides}  ·  Best combo ${bestCombo}  ·  Near misses ${nearMisses}  ·  Zone ${zoneIdx + 1}`;
   newBestEl.classList.toggle('hidden', !isBest);
+  refillMissionsAfterRun();
   gameoverOverlay.classList.remove('hidden');
 }
+function refillMissionsAfterRun() { renderMissions(); }
 
 function startDying() {
   state = 'dying';
@@ -624,6 +627,60 @@ function addCombo(n) {
   popEl(comboEl);
   if (mult() > before) { popup('COMBO x' + mult(), '#ff7ad9'); AudioSys.power(); }
 }
+// ---------- missions (saved in localStorage) ----------
+const MISSION_POOL = [
+  { id: 'c25',  text: 'Collect 25 crystals in one run', stat: 'crystals', target: 25 },
+  { id: 'c50',  text: 'Collect 50 crystals in one run', stat: 'crystals', target: 50 },
+  { id: 'd400', text: 'Run 400 m in one run', stat: 'distance', target: 400 },
+  { id: 'd900', text: 'Run 900 m in one run', stat: 'distance', target: 900 },
+  { id: 'j8',   text: 'Jump 8 times in one run', stat: 'jumps', target: 8 },
+  { id: 's6',   text: 'Slide 6 times in one run', stat: 'slides', target: 6 },
+  { id: 'n3',   text: 'Get 3 near misses in one run', stat: 'nearMisses', target: 3 },
+  { id: 'cb10', text: 'Reach a 10 combo', stat: 'bestCombo', target: 10 },
+  { id: 'cb20', text: 'Reach a 20 combo', stat: 'bestCombo', target: 20 },
+  { id: 'z3',   text: 'Reach zone 3', stat: 'zone', target: 3 },
+];
+const missionsEls = [document.getElementById('missions-start'), document.getElementById('missions-over')];
+const starsEls = [document.getElementById('stars-start'), document.getElementById('stars-over')];
+let stars = parseInt(localStorage.getItem('crystal-dash-stars') || '0', 10) || 0;
+let missions = [];
+try { missions = JSON.parse(localStorage.getItem('crystal-dash-missions') || '[]'); } catch (e) { missions = []; }
+function saveMissions() {
+  localStorage.setItem('crystal-dash-missions', JSON.stringify(missions));
+  localStorage.setItem('crystal-dash-stars', String(stars));
+}
+function refillMissions() {
+  missions = missions.filter((m) => !m.done && MISSION_POOL.some((p) => p.id === m.id));
+  while (missions.length < 3) {
+    const free = MISSION_POOL.filter((p) => !missions.some((m) => m.id === p.id));
+    missions.push({ id: free[Math.floor(Math.random() * free.length)].id, done: false });
+  }
+  saveMissions();
+}
+function runStat(stat) {
+  return { crystals: crystalCount, distance, jumps, slides, nearMisses, bestCombo, zone: zoneIdx + 1 }[stat];
+}
+function renderMissions() {
+  const html = missions.map((m) => {
+    const p = MISSION_POOL.find((q) => q.id === m.id);
+    return `<div class="mission${m.done ? ' done' : ''}">${m.done ? '&#9733;' : '&#9734;'} ${p.text}</div>`;
+  }).join('');
+  for (const el of missionsEls) el.innerHTML = html;
+  for (const el of starsEls) el.textContent = '\u2605 ' + stars;
+}
+function checkMissions() {
+  for (const m of missions) {
+    if (m.done) continue;
+    const p = MISSION_POOL.find((q) => q.id === m.id);
+    if (runStat(p.stat) >= p.target) {
+      m.done = true; stars += 1; bonusScore += 100;
+      saveMissions();
+      popup('MISSION DONE +100', '#8aff9e'); AudioSys.power(); flash('#8aff9e', 0.2);
+    }
+  }
+}
+refillMissions(); renderMissions();
+
 function onZoneChange() {
   zoneEl.textContent = String(zoneIdx + 1);
   const rig = CAM_RIGS[zoneIdx % CAM_RIGS.length];
@@ -756,6 +813,7 @@ function tick() {
         if (invuln === 0) player.visible = true;
       }
       updatePowerHud();
+      checkMissions();
       if (combo > 0) {
         comboT -= rawDt;
         if (comboT <= 0) { combo = 0; comboEl.textContent = 'x1'; }
@@ -970,6 +1028,7 @@ window.__cd = {
   dropObstacle(lane, z) { addObstacle('crate', lane, z, false); },
   clearObstacles() { for (const o of obstacles) scene.remove(o.mesh); obstacles.length = 0; spawnTimer = 99; },
   get lane() { return laneIndex; },
+  get stars() { return stars; }, get missions() { return missions; }, forceMission() { const m = missions.find((x) => !x.done); const p = MISSION_POOL.find((q) => q.id === m.id); if (p.stat === 'distance') distance = p.target + 1; else if (p.stat === 'zone') distance = (p.target - 1) * ZONE_LEN + 1; else if (p.stat === 'crystals') crystalCount = p.target; else if (p.stat === 'jumps') jumps = p.target; else if (p.stat === 'slides') slides = p.target; else if (p.stat === 'nearMisses') nearMisses = p.target; else bestCombo = p.target; },
   get playerY() { return playerY; }, get sliding() { return sliding > 0; }, get jumps() { return jumps; }, get slides() { return slides; },
   dropType(type, lane, z, wide) { addObstacle(type, lane, z, !!wide); },
   jump() { jump(); }, slide() { slide(); },

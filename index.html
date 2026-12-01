@@ -101,6 +101,11 @@
     transition: transform .12s ease, box-shadow .12s ease;
   }
   .big-btn:hover { transform: scale(1.05); box-shadow: 0 0 40px rgba(150, 110, 255, .8); }
+  .missions-box { background: rgba(20,10,50,.6); border: 1px solid rgba(140,110,255,.35); border-radius: 14px; padding: 10px 18px; min-width: 260px; max-width: 92vw; }
+  .m-title { font-size: 12px; letter-spacing: .2em; text-transform: uppercase; color: #8f86b8; margin-bottom: 6px; }
+  .m-title span { color: #ffd166; margin-left: 8px; }
+  .mission { font-size: 14px; color: #cfc6ee; padding: 2px 0; text-align: left; }
+  .mission.done { color: #8aff9e; }
   .final-score { font-size: clamp(22px, 5vw, 30px); font-weight: 700; color: #9ef0ff; }
   .new-best { font-size: 15px; color: #ffd166; letter-spacing: .18em; text-transform: uppercase; }
   .badge {
@@ -150,6 +155,7 @@
     Chain crystals and near misses for combo multipliers &nbsp;·&nbsp; New zone every 300 m changes the camera<br/>
     M mute &nbsp;·&nbsp; P pause
   </div>
+  <div class="missions-box"><div class="m-title">Missions <span id="stars-start"></span></div><div id="missions-start"></div></div>
   <button class="big-btn" id="start-btn">Play</button>
 </div>
 
@@ -158,6 +164,7 @@
   <div class="final-score" id="final-score">Score 0</div>
   <div class="new-best hidden" id="new-best">New best!</div>
   <div class="subtitle" id="run-stats"></div>
+  <div class="missions-box"><div class="m-title">Missions <span id="stars-over"></span></div><div id="missions-over"></div></div>
   <button class="big-btn" id="restart-btn">Run it back</button>
 </div>
 
