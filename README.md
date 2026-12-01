@@ -54,3 +54,6 @@ These files are Draco-compressed and are served by the live site only. They are 
 
 ### Mobile layout
 On phones the start screen now starts below the pause/music/mute buttons so they no longer cover the title.
+
+### Remembered song (this device only)
+A song you load is saved in your own browser (IndexedDB) and becomes the default music on that device next time, until you tap "Reset to original". It is never uploaded, never sent to the site, and never in this repo. Visitors who haven't loaded a song get the original synthesized zone tracks. Each device keeps its own copy; clearing site data also clears it.

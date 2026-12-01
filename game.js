@@ -294,7 +294,7 @@ const Music = {
     AudioSys.init(); AudioSys.resume(); this.setup();
     if (!this.bus || this.playing) return;
     this.playing = true;
-    if (this.mode === 'file' && this.el) { this.el.play().catch(() => {}); }
+    if (this.mode === 'file' && this.list.length) { this.ensureEl(); if (!this.el.src || this.el.src === location.href) { this.el.src = this.list[this.idx].url; this.name = this.list[this.idx].name; } this.el.loop = this.list.length === 1; this.el.play().catch(() => {}); }
     else { this.nextT = AudioSys.ctx.currentTime + 0.1; this.step = 0; this.timer = setInterval(() => this.schedule(), 60); }
     this.label();
   },
@@ -310,7 +310,53 @@ const Music = {
   },
   label() {
     musicBtn.classList.toggle('off', !this.on);
-    trackEl.textContent = !this.on ? 'Music off' : (this.mode === 'file' ? 'Your song ' + (this.idx + 1) + '/' + this.list.length + ': ' + this.name : ZONE_TRACKS[this.zone % 4].name);
+    trackEl.textContent = !this.on ? 'Music off' : (this.mode === 'file' ? 'Your song ' + (this.idx + 1) + '/' + this.list.length + ': ' + this.name + (this.saved ? ' (saved on this device)' : '') : ZONE_TRACKS[this.zone % 4].name);
+  },
+  ensureEl() {
+    if (this.el) return;
+    this.el = new Audio(); this.el.crossOrigin = 'anonymous';
+    this.srcNode = AudioSys.ctx.createMediaElementSource(this.el);
+    this.srcNode.connect(this.bus);
+    this.el.addEventListener('ended', () => { if (this.list.length > 1) this.setTrack((this.idx + 1) % this.list.length, false); });
+  },
+  // songs you load are remembered on this device only (IndexedDB), never uploaded
+  idb() {
+    return new Promise((res, rej) => {
+      const r = indexedDB.open('crystal-dash-music', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('songs', { keyPath: 'i' });
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    });
+  },
+  async saveFiles(files) {
+    try {
+      const db = await this.idb();
+      await new Promise((res, rej) => {
+        const tx = db.transaction('songs', 'readwrite'), st = tx.objectStore('songs');
+        st.clear(); files.forEach((f, i) => st.put({ i, name: f.name, blob: f }));
+        tx.oncomplete = res; tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error);
+      });
+      this.saved = true;
+    } catch (e) { this.saved = false; console.warn('could not remember song on this device', e); }
+    this.label();
+  },
+  async restore() {
+    try {
+      const db = await this.idb();
+      const rows = await new Promise((res, rej) => { const q = db.transaction('songs').objectStore('songs').getAll(); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+      if (!rows.length) return;
+      rows.sort((a, b) => a.i - b.i);
+      this.urls = rows.map((r) => URL.createObjectURL(r.blob));
+      this.list = rows.map((r, i) => ({ url: this.urls[i], name: r.name.replace(/\.[^.]+$/, '').slice(0, 40) }));
+      this.mode = 'file'; this.idx = 0; this.name = this.list[0].name; this.saved = true;
+      this.label();
+    } catch (e) { /* no saved song */ }
+  },
+  async resetToOriginal() {
+    this.stop();
+    try { const db = await this.idb(); await new Promise((res) => { const tx = db.transaction('songs', 'readwrite'); tx.objectStore('songs').clear(); tx.oncomplete = res; tx.onerror = res; }); } catch (e) {}
+    this.urls.forEach((u) => URL.revokeObjectURL(u)); this.urls = []; this.list = []; this.saved = false;
+    if (this.el) { this.el.removeAttribute('src'); this.el.load(); }
+    this.mode = 'synth'; this.on = true; this.fade(1); this.start(); this.label();
   },
   loadFiles(files) {
     AudioSys.init(); AudioSys.resume(); this.setup();
@@ -319,13 +365,9 @@ const Music = {
     this.urls.forEach((u) => URL.revokeObjectURL(u));
     this.urls = files.map((f) => URL.createObjectURL(f));
     this.list = files.map((f, i) => ({ url: this.urls[i], name: f.name.replace(/\.[^.]+$/, '').slice(0, 40) }));
-    if (!this.el) {
-      this.el = new Audio(); this.el.crossOrigin = 'anonymous';
-      this.srcNode = AudioSys.ctx.createMediaElementSource(this.el);
-      this.srcNode.connect(this.bus);
-      this.el.addEventListener('ended', () => { if (this.list.length > 1) this.setTrack((this.idx + 1) % this.list.length, false); });
-    }
+    this.ensureEl();
     this.mode = 'file'; this.setTrack(this.zone % this.list.length, true);
+    this.saveFiles(files);
     this.on = true; localStorage.setItem('crystal-dash-music', 'on');
     this.start();
   },
@@ -341,7 +383,6 @@ const Music = {
     if (this.mode === 'file') { if (this.list.length > 1) this.setTrack(z % this.list.length, false); return; }
     this.fade(0); setTimeout(() => { this.step = 0; if (this.playing && AudioSys.ctx) this.nextT = AudioSys.ctx.currentTime + 0.05; this.fade(1); this.label(); }, 400);
   },
-  useSynth() { this.stop(); this.mode = 'synth'; this.on = true; this.start(); },
   // --- tiny step sequencer (original 124 BPM loop in A minor) ---
   schedule() {
     const c = AudioSys.ctx; if (!c) return;
@@ -397,8 +438,9 @@ document.getElementById('start-overlay').querySelector('.music-row').addEventLis
 musicBtn.addEventListener('click', () => { Music.toggle(); });
 document.getElementById('song-btn').addEventListener('click', () => songInput.click());
 songInput.addEventListener('change', () => { if (songInput.files.length) Music.loadFiles([...songInput.files]); songInput.value = ''; });
-document.getElementById('synth-btn').addEventListener('click', () => Music.useSynth());
+document.getElementById('synth-btn').addEventListener('click', () => Music.resetToOriginal());
 Music.label();
+Music.restore();
 
 
 // ---------- asset loading (Vi3W GLBs with procedural fallback) ----------
@@ -1261,7 +1303,7 @@ window.__cd = {
   dropObstacle(lane, z) { addObstacle('crate', lane, z, false); },
   clearObstacles() { for (const o of obstacles) scene.remove(o.mesh); obstacles.length = 0; spawnTimer = 99; },
   get lane() { return laneIndex; },
-  get music() { return { mode: Music.mode, on: Music.on, playing: Music.playing, beats: Music.beats, energy: Music.energy, pulse: Music.pulse, name: Music.name || '', zone: Music.zone, idx: Music.idx, tracks: Music.list.length, ctx: AudioSys.ctx && AudioSys.ctx.state }; },
+  get music() { return { mode: Music.mode, on: Music.on, playing: Music.playing, beats: Music.beats, energy: Music.energy, pulse: Music.pulse, name: Music.name || '', zone: Music.zone, idx: Music.idx, tracks: Music.list.length, saved: !!Music.saved, ctx: AudioSys.ctx && AudioSys.ctx.state }; },
   obstacles() { return obstacles.map((o) => ({ type: o.type, x: o.mesh.position.x, z: o.mesh.position.z, halfW: o.halfW })); },
   crystalsAhead() { return crystals.map((c) => ({ x: c.mesh.position.x, z: c.mesh.position.z })); },
   get px() { return player.position.x; },
