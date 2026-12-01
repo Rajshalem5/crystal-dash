@@ -25,8 +25,17 @@ const POWER_TYPES = {
 
 // ---------- renderer / scene ----------
 const canvas = document.getElementById('game-canvas');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+const isTouch = matchMedia('(pointer: coarse)').matches || window.innerWidth < 700;
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: !isTouch, powerPreference: 'high-performance' });
+// phones: cap resolution at 1.25x and adapt downward if frames run slow
+let pixelRatio = Math.min(window.devicePixelRatio, isTouch ? 1.25 : 2);
+const PR_MIN = 0.7;
+renderer.setPixelRatio(pixelRatio);
+let slowFrames = 0, fastFrames = 0;
+function adaptQuality(rawDt) {
+  if (rawDt > 0.03) { slowFrames++; fastFrames = 0; } else if (rawDt < 0.02) { fastFrames++; slowFrames = Math.max(0, slowFrames - 1); }
+  if (slowFrames > 25 && pixelRatio > PR_MIN) { pixelRatio = Math.max(PR_MIN, pixelRatio - 0.15); renderer.setPixelRatio(pixelRatio); renderer.setSize(window.innerWidth, window.innerHeight); slowFrames = 0; }
+}
 renderer.setSize(window.innerWidth, window.innerHeight);
 
 const scene = new THREE.Scene();
@@ -266,7 +275,7 @@ const Music = {
     if (this.bus || !AudioSys.ctx) return;
     const c = AudioSys.ctx;
     this.bus = c.createGain(); this.bus.gain.value = 0.55;
-    this.analyser = c.createAnalyser(); this.analyser.fftSize = 512; this.analyser.smoothingTimeConstant = 0.6;
+    this.analyser = c.createAnalyser(); this.analyser.fftSize = 256; this.analyser.smoothingTimeConstant = 0.6;
     this.data = new Uint8Array(this.analyser.frequencyBinCount);
     this.bus.connect(this.analyser); this.analyser.connect(AudioSys.master);
   },
@@ -276,7 +285,7 @@ const Music = {
     if (!this.bus || this.playing) return;
     this.playing = true;
     if (this.mode === 'file' && this.el) { this.el.play().catch(() => {}); }
-    else { this.nextT = AudioSys.ctx.currentTime + 0.1; this.step = 0; this.timer = setInterval(() => this.schedule(), 25); }
+    else { this.nextT = AudioSys.ctx.currentTime + 0.1; this.step = 0; this.timer = setInterval(() => this.schedule(), 60); }
     this.label();
   },
   stop() {
@@ -314,7 +323,7 @@ const Music = {
   schedule() {
     const c = AudioSys.ctx; if (!c) return;
     const spb = 60 / 124 / 4;
-    while (this.nextT < c.currentTime + 0.12) { this.playStep(this.step, this.nextT); this.nextT += spb; this.step = (this.step + 1) % 64; }
+    while (this.nextT < c.currentTime + 0.35) { this.playStep(this.step, this.nextT); this.nextT += spb; this.step = (this.step + 1) % 64; }
   },
   playStep(s, t) {
     const c = AudioSys.ctx, bar = Math.floor(s / 16) % 4, st = s % 16;
@@ -327,10 +336,9 @@ const Music = {
       env(g, 0.005, dur, v); o.connect(g); g.connect(dest); o.start(t); o.stop(t + dur + 0.05);
     };
     const noise = (dur, v, ftype, ff) => {
-      const len = Math.floor(c.sampleRate * dur), b = c.createBuffer(1, len, c.sampleRate), d = b.getChannelData(0);
-      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-      const n = c.createBufferSource(); n.buffer = b; const f = c.createBiquadFilter(); f.type = ftype; f.frequency.value = ff;
-      const g = c.createGain(); env(g, 0.003, dur, v); n.connect(f); f.connect(g); g.connect(this.bus); n.start(t);
+      if (!Music.noiseBuf) { const len = c.sampleRate, b = c.createBuffer(1, len, c.sampleRate), d = b.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1; Music.noiseBuf = b; }
+      const n = c.createBufferSource(); n.buffer = Music.noiseBuf; const f = c.createBiquadFilter(); f.type = ftype; f.frequency.value = ff;
+      const g = c.createGain(); env(g, 0.003, dur, v); n.connect(f); f.connect(g); g.connect(this.bus); n.start(t, Math.random() * 0.5, dur + 0.02);
     };
     if (st % 4 === 0) osc('sine', 150, 0.18, 0.9, this.bus, 45); // kick
     if (st === 4 || st === 12) noise(0.14, 0.35, 'bandpass', 1800); // snare
@@ -353,7 +361,7 @@ const Music = {
     if (!this.analyser || !this.playing || !this.on) { this.energy *= Math.exp(-dt * 3); return; }
     this.analyser.getByteFrequencyData(this.data);
     let bass = 0; for (let i = 0; i < 4; i++) bass += this.data[i]; bass /= 4 * 255;
-    let all = 0; for (let i = 0; i < 48; i++) all += this.data[i]; all /= 48 * 255;
+    let all = 0; for (let i = 0; i < 24; i++) all += this.data[i]; all /= 24 * 255;
     this.energy += (all - this.energy) * Math.min(1, dt * 4);
     const now = performance.now() / 1000;
     if (bass > this.avgBass * 1.22 + 0.04 && bass > 0.3 && now - this.lastBeat > 0.28) {
@@ -943,6 +951,7 @@ function hit(a, b, w, d) {
 }
 
 // ---------- main loop ----------
+const WHITE = new THREE.Color(0xffffff);
 const clock = new THREE.Clock();
 
 function tick() {
@@ -950,8 +959,9 @@ function tick() {
   const rawDt = Math.min(clock.getDelta(), 0.05);
   const dt = rawDt * timeScale;
   Music.update(rawDt);
+  adaptQuality(rawDt);
   hemi.intensity = 1.15 + Music.pulse * 0.7;
-  pillarGlow.color.setHex(0xc084fc).lerp(new THREE.Color(0xffffff), Music.pulse * 0.8);
+  if (Music.pulse > 0.02 || pillarGlow.userData.hot) { pillarGlow.color.setHex(0xc084fc).lerp(WHITE, Music.pulse * 0.8); pillarGlow.userData.hot = Music.pulse > 0.02; }
   if (Music.beatNow && state === 'playing') {
     if (Music.beats % 8 === 0) spawnCrystalLine();
     emit(player.position.x, 0.4, player.position.z - 3, 0xc084fc, 6, 5, 3, 0.6);
