@@ -1,5 +1,9 @@
 # Crystal Dash
 
+![Crystal Dash gameplay](media/gameplay.gif)
+
+[Full clip (MP4)](media/gameplay.mp4). Real gameplay of this build, recorded in a headless browser. The inputs in the clip came from a small test bot, not a person.
+
 A small 3-lane endless runner in the browser. Dodge crates, grab crystals, chain power-ups.
 
 **Play:** https://crystal-dash-vi3w.netlify.app
