@@ -1069,8 +1069,8 @@ const WHITE = new THREE.Color(0xffffff);
 // ---------- song cues: cinematic moments tied to the song's play position ----------
 // EDIT HERE. t = seconds into the song, dur = seconds, fx = effect name (see CUE_FX below).
 const CUES = [
-  { t: 57,  dur: 3, fx: 'driftSwoop' },  // 0:57, 3 s: camera swoops sideways, ship drifts, light flash
-  { t: 136, dur: 5, fx: 'slowOrbit' },   // 2:16, 5 s: slow-motion, camera orbits the ship
+  { t: 57,  dur: 6, fx: 'driftSwoop' },  // 0:57, 6 s (real time, same as the song): camera swoops sideways, ship drifts, light flash
+  { t: 136, dur: 6, fx: 'slowOrbit' },   // 2:16, 6 s (real time, same as the song): slow-motion, camera orbits the ship
 ];
 // Cues only run when a loaded/saved song's name matches this (so other songs don't get cues at random times).
 // Set to /./ to run cues on any loaded song.
@@ -1094,24 +1094,26 @@ const Cues = {
   },
 };
 const easeIO = (x) => x * x * (3 - 2 * x);
+// eases in over the first 15% of a cue, holds at full strength, eases out over the last 15%, so the whole duration is felt
+const hold = (p) => easeIO(Math.min(1, p / 0.15, (1 - p) / 0.15));
 const CUE_FX = {
   // camera swoops out to the side and low, ship rolls into a drift, light flash at the peak
   driftSwoop: {
     slow: 1,
     cam(p, cam, tgt) {
-      const s = Math.sin(Math.PI * p);
-      cam.x += s * 6.5; cam.y -= s * 1.6; cam.z -= s * 1.5;
+      const s = hold(p);
+      cam.x += s * 6.5 + Math.sin(p * Math.PI * 2) * 1.5 * s; cam.y -= s * 1.6; cam.z -= s * 1.5;
       camera.fov += s * 12; camera.updateProjectionMatrix();
       return 0.35 * s; // extra camera roll
     },
-    ship(p) { const s = Math.sin(Math.PI * p); player.rotation.z += Math.sin(2 * Math.PI * p) * 0.55; player.rotation.y += Math.sin(Math.PI * p) * 0.5; emit(player.position.x, 0.2, player.position.z + 1.3, 0x9ef0ff, 3, 2, 1, 0.5); },
-    light(p) { return Math.pow(Math.sin(Math.PI * p), 2) * 1.4; },
+    ship(p) { const s = hold(p); player.rotation.z += Math.sin(4 * Math.PI * p) * 0.5 * s; player.rotation.y += s * 0.5; emit(player.position.x, 0.2, player.position.z + 1.3, 0x9ef0ff, 3, 2, 1, 0.5); },
+    light(p) { return Math.pow(Math.sin(2 * Math.PI * p), 2) * 1.2 * hold(p); },
   },
   // time slows, the camera makes a full smooth orbit around the ship
   slowOrbit: {
     slow: 0.45,
     cam(p, cam, tgt) {
-      const a = easeIO(p) * Math.PI * 2, s = Math.sin(Math.PI * p);
+      const a = easeIO(p) * Math.PI * 2, s = hold(p);
       const dx = cam.x - tgt.x, dz = cam.z - tgt.z;
       cam.x = tgt.x + dx * Math.cos(a) + dz * Math.sin(a);
       cam.z = tgt.z - dx * Math.sin(a) + dz * Math.cos(a);
@@ -1119,8 +1121,8 @@ const CUE_FX = {
       camera.fov += s * 8; camera.updateProjectionMatrix();
       return 0;
     },
-    ship(p) { player.rotation.y += Math.sin(Math.PI * p) * 0.3; },
-    light(p) { return Math.sin(Math.PI * p) * 0.5; },
+    ship(p) { player.rotation.y += hold(p) * 0.3; },
+    light(p) { return hold(p) * 0.5; },
   },
 };
 const clock = new THREE.Clock();
