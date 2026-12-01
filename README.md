@@ -57,3 +57,6 @@ On phones the start screen now starts below the pause/music/mute buttons so they
 
 ### Remembered song (this device only)
 A song you load is saved in your own browser (IndexedDB) and becomes the default music on that device next time, until you tap "Reset to original". It is never uploaded, never sent to the site, and never in this repo. Visitors who haven't loaded a song get the original synthesized zone tracks. Each device keeps its own copy; clearing site data also clears it.
+
+### Song cues (cinematic moments)
+`game.js` has an easy-to-edit `CUES` list: at a song timestamp (`t`, seconds) for `dur` seconds, an effect (`fx`) runs, driven by the audio's play position. Effects: `driftSwoop` (camera swoops sideways and low, ship rolls into a drift, light flash) and `slowOrbit` (slow motion, camera orbits the ship). Current cues: 0:57 for 3 s and 2:16 for 5 s. Cues only run for a loaded song whose name matches `CUE_SONG_MATCH`, so other songs don't get them at random moments. For fairness, no new obstacles spawn for 6.5 s before a cue and collisions are ignored while a cue is active.

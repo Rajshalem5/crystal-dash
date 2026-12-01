@@ -646,6 +646,7 @@ function addObstacle(type, lane, z, wide) {
 function obstacleHit(o) {
   const dx = Math.abs(o.mesh.position.x - player.position.x);
   const dz = Math.abs(o.mesh.position.z - player.position.z);
+  if (Cues.active) return false; // cinematic moment: no crashes while the camera is doing its thing
   if (dx >= o.halfW + 0.3 || dz >= (o.type === 'crate' ? 1.35 : 0.9)) return false;
   if (o.type === 'low') return playerY < 0.75;
   if (o.type === 'high') return !(sliding > 0);
@@ -1049,15 +1050,74 @@ function hit(a, b, w, d) {
 
 // ---------- main loop ----------
 const WHITE = new THREE.Color(0xffffff);
+
+// ---------- song cues: cinematic moments tied to the song's play position ----------
+// EDIT HERE. t = seconds into the song, dur = seconds, fx = effect name (see CUE_FX below).
+const CUES = [
+  { t: 57,  dur: 3, fx: 'driftSwoop' },  // 0:57, 3 s: camera swoops sideways, ship drifts, light flash
+  { t: 136, dur: 5, fx: 'slowOrbit' },   // 2:16, 5 s: slow-motion, camera orbits the ship
+];
+// Cues only run when a loaded/saved song's name matches this (so other songs don't get cues at random times).
+// Set to /./ to run cues on any loaded song.
+const CUE_SONG_MATCH = /eternal|on.?my.?way/i;
+const CUE_LEAD = 6.5; // seconds before a cue where no new obstacles spawn, so the track is clear during the cue
+const Cues = {
+  now: -1, active: null, p: 0, quiet: false, timeMul: 1, fired: 0,
+  songTime() {
+    if (Music.mode !== 'file' || !Music.el || !Music.playing || !CUE_SONG_MATCH.test(Music.name || '')) return -1;
+    return Music.el.currentTime;
+  },
+  update() {
+    const t = this.songTime(); this.now = t; this.active = null; this.quiet = false; this.timeMul = 1;
+    if (t < 0) return;
+    for (const c of CUES) {
+      if (t >= c.t - CUE_LEAD && t < c.t + c.dur) this.quiet = true;
+      if (t >= c.t && t < c.t + c.dur) { this.active = c; this.p = (t - c.t) / c.dur; }
+    }
+    if (this.active) { if (this.active !== this.last) this.fired++; this.timeMul = CUE_FX[this.active.fx].slow || 1; }
+    this.last = this.active;
+  },
+};
+const easeIO = (x) => x * x * (3 - 2 * x);
+const CUE_FX = {
+  // camera swoops out to the side and low, ship rolls into a drift, light flash at the peak
+  driftSwoop: {
+    slow: 1,
+    cam(p, cam, tgt) {
+      const s = Math.sin(Math.PI * p);
+      cam.x += s * 6.5; cam.y -= s * 1.6; cam.z -= s * 1.5;
+      camera.fov += s * 12; camera.updateProjectionMatrix();
+      return 0.35 * s; // extra camera roll
+    },
+    ship(p) { const s = Math.sin(Math.PI * p); player.rotation.z += Math.sin(2 * Math.PI * p) * 0.55; player.rotation.y += Math.sin(Math.PI * p) * 0.5; emit(player.position.x, 0.2, player.position.z + 1.3, 0x9ef0ff, 3, 2, 1, 0.5); },
+    light(p) { return Math.pow(Math.sin(Math.PI * p), 2) * 1.4; },
+  },
+  // time slows, the camera makes a full smooth orbit around the ship
+  slowOrbit: {
+    slow: 0.45,
+    cam(p, cam, tgt) {
+      const a = easeIO(p) * Math.PI * 2, s = Math.sin(Math.PI * p);
+      const dx = cam.x - tgt.x, dz = cam.z - tgt.z;
+      cam.x = tgt.x + dx * Math.cos(a) + dz * Math.sin(a);
+      cam.z = tgt.z - dx * Math.sin(a) + dz * Math.cos(a);
+      cam.y += s * 0.8;
+      camera.fov += s * 8; camera.updateProjectionMatrix();
+      return 0;
+    },
+    ship(p) { player.rotation.y += Math.sin(Math.PI * p) * 0.3; },
+    light(p) { return Math.sin(Math.PI * p) * 0.5; },
+  },
+};
 const clock = new THREE.Clock();
 
 function tick() {
   requestAnimationFrame(tick);
   const rawDt = Math.min(clock.getDelta(), 0.05);
-  const dt = rawDt * timeScale;
   Music.update(rawDt);
+  Cues.update();
+  const dt = rawDt * timeScale * Cues.timeMul;
   adaptQuality(rawDt);
-  hemi.intensity = 1.15 + Music.pulse * 0.7;
+  hemi.intensity = 1.15 + Music.pulse * 0.7 + (Cues.active ? CUE_FX[Cues.active.fx].light(Cues.p) : 0);
   if (Music.pulse > 0.02 || pillarGlow.userData.hot) { pillarGlow.color.setHex(0xc084fc).lerp(WHITE, Music.pulse * 0.8); pillarGlow.userData.hot = Music.pulse > 0.02; }
   if (Music.beatNow && state === 'playing') {
     if (Music.beats % 8 === 0) spawnCrystalLine();
@@ -1110,7 +1170,8 @@ function tick() {
 
       // spawn
       spawnTimer -= dt;
-      if (spawnTimer <= 0) {
+      if (spawnTimer <= 0 && Cues.quiet) spawnTimer = 0.3;
+      else if (spawnTimer <= 0) {
         spawnObstacleSet();
         spawnTimer = Math.max(0.55, 1.5 - (speed - START_SPEED) * 0.035) * (0.85 + Math.random() * 0.4);
       }
@@ -1281,6 +1342,12 @@ function tick() {
     camera.position.z = camState.z;
     camera.lookAt(camState.x * 0.3 + player.position.x * 0.4, camState.look, -8 - sp * 6);
     camera.rotateZ(camState.roll);
+    if (Cues.active) {
+      const fx = CUE_FX[Cues.active.fx], tgt = new THREE.Vector3(player.position.x, 1.0, player.position.z - 2);
+      const extraRoll = fx.cam(Cues.p, camera.position, tgt);
+      camera.lookAt(tgt); camera.rotateZ(extraRoll);
+      fx.ship(Cues.p);
+    }
   } else if (state !== 'paused') {
     roadTex.offset.y -= rawDt * 0.35;
     player.rotation.y += rawDt * 0.4;
@@ -1303,6 +1370,8 @@ window.__cd = {
   dropObstacle(lane, z) { addObstacle('crate', lane, z, false); },
   clearObstacles() { for (const o of obstacles) scene.remove(o.mesh); obstacles.length = 0; spawnTimer = 99; },
   get lane() { return laneIndex; },
+  get cue() { return { now: Cues.now, active: Cues.active ? Cues.active.fx : null, p: Cues.p, quiet: Cues.quiet, fired: Cues.fired }; },
+  setSongTime(t) { if (Music.el) Music.el.currentTime = t; },
   get music() { return { mode: Music.mode, on: Music.on, playing: Music.playing, beats: Music.beats, energy: Music.energy, pulse: Music.pulse, name: Music.name || '', zone: Music.zone, idx: Music.idx, tracks: Music.list.length, saved: !!Music.saved, ctx: AudioSys.ctx && AudioSys.ctx.state }; },
   obstacles() { return obstacles.map((o) => ({ type: o.type, x: o.mesh.position.x, z: o.mesh.position.z, halfW: o.halfW })); },
   crystalsAhead() { return crystals.map((c) => ({ x: c.mesh.position.x, z: c.mesh.position.z })); },
