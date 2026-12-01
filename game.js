@@ -44,7 +44,8 @@ window.addEventListener('resize', () => {
 });
 
 // ---------- lights ----------
-scene.add(new THREE.HemisphereLight(0x8a7bff, 0x140a33, 1.15));
+const hemi = new THREE.HemisphereLight(0x8a7bff, 0x140a33, 1.15);
+scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffd9a0, 1.6);
 sun.position.set(-6, 12, 4);
 scene.add(sun);
@@ -202,7 +203,7 @@ const AudioSys = {
     if (!C) return;
     this.ctx = new C();
     this.master = this.ctx.createGain();
-    this.master.gain.value = 0.32;
+    this.master.gain.value = this.muted ? 0 : 0.32;
     this.master.connect(this.ctx.destination);
   },
   resume() { if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume(); },
@@ -245,10 +246,128 @@ const AudioSys = {
 const muteBtn = document.getElementById('mute-btn');
 function setMuted(m) {
   AudioSys.muted = m;
+  if (AudioSys.master) AudioSys.master.gain.value = m ? 0 : 0.32;
   muteBtn.classList.toggle('off', m);
   muteBtn.innerHTML = m ? '&#128263;' : '&#128266;';
 }
 muteBtn.addEventListener('click', () => { AudioSys.init(); setMuted(!AudioSys.muted); });
+
+// ---------- music: original synth track or your own local song, with beat-reactive visuals ----------
+const musicBtn = document.getElementById('music-btn');
+const songInput = document.getElementById('song-input');
+const trackEl = document.getElementById('track-name');
+const Music = {
+  on: localStorage.getItem('crystal-dash-music') !== 'off',
+  mode: 'synth', // synth | file
+  bus: null, analyser: null, data: null, el: null, srcNode: null, url: null,
+  timer: null, nextT: 0, step: 0,
+  pulse: 0, energy: 0, avgBass: 0.2, lastBeat: 0, beats: 0, beatNow: false, playing: false,
+  setup() {
+    if (this.bus || !AudioSys.ctx) return;
+    const c = AudioSys.ctx;
+    this.bus = c.createGain(); this.bus.gain.value = 0.55;
+    this.analyser = c.createAnalyser(); this.analyser.fftSize = 512; this.analyser.smoothingTimeConstant = 0.6;
+    this.data = new Uint8Array(this.analyser.frequencyBinCount);
+    this.bus.connect(this.analyser); this.analyser.connect(AudioSys.master);
+  },
+  start() {
+    if (!this.on) return;
+    AudioSys.init(); AudioSys.resume(); this.setup();
+    if (!this.bus || this.playing) return;
+    this.playing = true;
+    if (this.mode === 'file' && this.el) { this.el.play().catch(() => {}); }
+    else { this.nextT = AudioSys.ctx.currentTime + 0.1; this.step = 0; this.timer = setInterval(() => this.schedule(), 25); }
+    this.label();
+  },
+  stop() {
+    this.playing = false;
+    if (this.timer) { clearInterval(this.timer); this.timer = null; }
+    if (this.el) this.el.pause();
+  },
+  toggle() {
+    this.on = !this.on; localStorage.setItem('crystal-dash-music', this.on ? 'on' : 'off');
+    if (this.on) this.start(); else this.stop();
+    this.label();
+  },
+  label() {
+    musicBtn.classList.toggle('off', !this.on);
+    trackEl.textContent = !this.on ? 'Music off' : (this.mode === 'file' ? 'Your song: ' + this.name : 'Original synth track');
+  },
+  loadFile(file) {
+    AudioSys.init(); AudioSys.resume(); this.setup();
+    if (!this.bus) return;
+    this.stop();
+    if (this.url) URL.revokeObjectURL(this.url);
+    this.url = URL.createObjectURL(file);
+    if (!this.el) {
+      this.el = new Audio(); this.el.loop = true; this.el.crossOrigin = 'anonymous';
+      this.srcNode = AudioSys.ctx.createMediaElementSource(this.el);
+      this.srcNode.connect(this.bus);
+    }
+    this.el.src = this.url;
+    this.mode = 'file'; this.name = file.name.replace(/\.[^.]+$/, '').slice(0, 40);
+    this.on = true; localStorage.setItem('crystal-dash-music', 'on');
+    this.start();
+  },
+  useSynth() { this.stop(); this.mode = 'synth'; this.on = true; this.start(); },
+  // --- tiny step sequencer (original 124 BPM loop in A minor) ---
+  schedule() {
+    const c = AudioSys.ctx; if (!c) return;
+    const spb = 60 / 124 / 4;
+    while (this.nextT < c.currentTime + 0.12) { this.playStep(this.step, this.nextT); this.nextT += spb; this.step = (this.step + 1) % 64; }
+  },
+  playStep(s, t) {
+    const c = AudioSys.ctx, bar = Math.floor(s / 16) % 4, st = s % 16;
+    const roots = [57, 53, 48, 55]; // A F C G
+    const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
+    const env = (g, a, d, v) => { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + d); };
+    const osc = (type, f, dur, v, dest, f2) => {
+      const o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.setValueAtTime(f, t);
+      if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+      env(g, 0.005, dur, v); o.connect(g); g.connect(dest); o.start(t); o.stop(t + dur + 0.05);
+    };
+    const noise = (dur, v, ftype, ff) => {
+      const len = Math.floor(c.sampleRate * dur), b = c.createBuffer(1, len, c.sampleRate), d = b.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      const n = c.createBufferSource(); n.buffer = b; const f = c.createBiquadFilter(); f.type = ftype; f.frequency.value = ff;
+      const g = c.createGain(); env(g, 0.003, dur, v); n.connect(f); f.connect(g); g.connect(this.bus); n.start(t);
+    };
+    if (st % 4 === 0) osc('sine', 150, 0.18, 0.9, this.bus, 45); // kick
+    if (st === 4 || st === 12) noise(0.14, 0.35, 'bandpass', 1800); // snare
+    if (st % 2 === 1) noise(0.04, 0.12, 'highpass', 7000); // hat
+    if (st % 2 === 0) { // bass
+      const f = hz(roots[bar] - 12 + (st === 6 || st === 14 ? 7 : 0));
+      const o = c.createOscillator(), g = c.createGain(), lp = c.createBiquadFilter();
+      o.type = 'sawtooth'; o.frequency.value = f; lp.type = 'lowpass'; lp.frequency.value = 380; env(g, 0.01, 0.2, 0.32);
+      o.connect(lp); lp.connect(g); g.connect(this.bus); o.start(t); o.stop(t + 0.3);
+    }
+    const arp = [0, 7, 12, 7, 15, 12, 7, 12]; // pluck arpeggio
+    if (st % 2 === 0) osc('triangle', hz(roots[bar] + 12 + arp[(st / 2) % 8]), 0.25, 0.16, this.bus);
+    if (st === 0) { // pad
+      for (const iv of [0, 3, 7]) osc('sawtooth', hz(roots[bar] + iv + (bar === 1 || bar === 2 ? 4 - 3 * (iv === 3 ? 1 : 0) : 0)), 1.9, 0.045, this.bus);
+    }
+  },
+  update(dt) {
+    this.beatNow = false;
+    this.pulse *= Math.exp(-dt * 6);
+    if (!this.analyser || !this.playing || !this.on) { this.energy *= Math.exp(-dt * 3); return; }
+    this.analyser.getByteFrequencyData(this.data);
+    let bass = 0; for (let i = 0; i < 4; i++) bass += this.data[i]; bass /= 4 * 255;
+    let all = 0; for (let i = 0; i < 48; i++) all += this.data[i]; all /= 48 * 255;
+    this.energy += (all - this.energy) * Math.min(1, dt * 4);
+    const now = performance.now() / 1000;
+    if (bass > this.avgBass * 1.22 + 0.04 && bass > 0.3 && now - this.lastBeat > 0.28) {
+      this.lastBeat = now; this.beats += 1; this.beatNow = true; this.pulse = 1;
+    }
+    this.avgBass += (bass - this.avgBass) * Math.min(1, dt * 1.6);
+  },
+};
+musicBtn.addEventListener('click', () => { Music.toggle(); });
+document.getElementById('song-btn').addEventListener('click', () => songInput.click());
+songInput.addEventListener('change', () => { if (songInput.files[0]) Music.loadFile(songInput.files[0]); songInput.value = ''; });
+document.getElementById('synth-btn').addEventListener('click', () => Music.useSynth());
+Music.label();
+
 
 // ---------- asset loading (Vi3W GLBs with procedural fallback) ----------
 const loader = new GLTFLoader();
@@ -548,6 +667,7 @@ function clearWorld() {
 function startGame() {
   AudioSys.init();
   AudioSys.resume();
+  Music.start();
   refillMissions(); renderMissions();
   clearWorld();
   laneIndex = 1;
@@ -733,11 +853,13 @@ function showBanner(t, sub) {
 function pauseGame() {
   if (state !== 'playing') return;
   state = 'paused';
+  Music.stop();
   pauseOverlay.classList.remove('hidden');
 }
 function resumeGame() {
   if (state !== 'paused') return;
   AudioSys.resume();
+  Music.start();
   state = 'playing';
   pauseOverlay.classList.add('hidden');
   clock.getDelta(); // drop the paused time
@@ -827,6 +949,13 @@ function tick() {
   requestAnimationFrame(tick);
   const rawDt = Math.min(clock.getDelta(), 0.05);
   const dt = rawDt * timeScale;
+  Music.update(rawDt);
+  hemi.intensity = 1.15 + Music.pulse * 0.7;
+  pillarGlow.color.setHex(0xc084fc).lerp(new THREE.Color(0xffffff), Music.pulse * 0.8);
+  if (Music.beatNow && state === 'playing') {
+    if (Music.beats % 8 === 0) spawnCrystalLine();
+    emit(player.position.x, 0.4, player.position.z - 3, 0xc084fc, 6, 5, 3, 0.6);
+  }
 
   if (state === 'playing' || state === 'dying') {
     elapsed += dt;
@@ -898,7 +1027,7 @@ function tick() {
     }
 
     // move world
-    const dz = speed * dt;
+    const dz = speed * dt * (1 + Music.energy * 0.14);
     roadTex.offset.y -= dz * 0.0312;
     for (const p of pillars) {
       p.position.z += dz;
@@ -1037,7 +1166,8 @@ function tick() {
     camState.fov += (rig.fov + sp * 12 - camState.fov) * k;
     const lean = targetX - player.position.x;
     camState.roll += (-lean * 0.035 - camState.roll) * Math.min(1, rawDt * 6);
-    if (Math.abs(camera.fov - camState.fov) > 0.05) { camera.fov = camState.fov; camera.updateProjectionMatrix(); }
+    const wantFov = camState.fov + Music.pulse * 2.5;
+    if (Math.abs(camera.fov - wantFov) > 0.05) { camera.fov = wantFov; camera.updateProjectionMatrix(); }
     camera.position.x = sx + camState.x + player.position.x * 0.22;
     camera.position.y = camState.y + sy;
     camera.position.z = camState.z;
@@ -1065,6 +1195,7 @@ window.__cd = {
   dropObstacle(lane, z) { addObstacle('crate', lane, z, false); },
   clearObstacles() { for (const o of obstacles) scene.remove(o.mesh); obstacles.length = 0; spawnTimer = 99; },
   get lane() { return laneIndex; },
+  get music() { return { mode: Music.mode, on: Music.on, playing: Music.playing, beats: Music.beats, energy: Music.energy, pulse: Music.pulse, name: Music.name || '', ctx: AudioSys.ctx && AudioSys.ctx.state }; },
   obstacles() { return obstacles.map((o) => ({ type: o.type, x: o.mesh.position.x, z: o.mesh.position.z, halfW: o.halfW })); },
   crystalsAhead() { return crystals.map((c) => ({ x: c.mesh.position.x, z: c.mesh.position.z })); },
   get px() { return player.position.x; },

@@ -29,3 +29,10 @@ Controls: arrow keys or A/D, tap the left/right half of the screen or swipe on m
 Serve the folder with any static server, for example `python3 -m http.server`, and open it in a browser.
 
 `window.__cd` in `game.js` is a small test hook used for automated browser tests.
+
+## Music (added)
+- The built-in track is an original loop synthesized live in the browser with WebAudio oscillators and noise (about 124 BPM). No samples, no recordings, no third-party audio files.
+- "Load your song" plays an audio file from your own device. It is read locally through the browser, never uploaded, never stored on the site or in this repo.
+- No copyrighted tracks (for example Alan Walker's) are included or hosted. Load them yourself from your own files if you own them.
+- An AnalyserNode reads bass and overall energy. Beats pulse the camera FOV, lights and pillar glow, burst particles, and nudge speed up slightly. Every 8th beat drops a crystal line.
+- Tested with a synthetic test tone and the built-in track, not with commercial songs. Beat detection on real songs will vary.
