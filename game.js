@@ -390,6 +390,7 @@ const Music = {
     this.avgBass += (bass - this.avgBass) * Math.min(1, dt * 1.6);
   },
 };
+document.getElementById('start-overlay').querySelector('.music-row').addEventListener('touchend', (e) => e.stopPropagation());
 musicBtn.addEventListener('click', () => { Music.toggle(); });
 document.getElementById('song-btn').addEventListener('click', () => songInput.click());
 songInput.addEventListener('change', () => { if (songInput.files.length) Music.loadFiles([...songInput.files]); songInput.value = ''; });
@@ -963,9 +964,9 @@ canvas.addEventListener('touchend', (e) => {
   touchX = null;
 }, { passive: true });
 
-startOverlay.addEventListener('touchend', (e) => { if (e.target.id !== 'start-btn') startGame(); });
-gameoverOverlay.addEventListener('touchend', (e) => { if (e.target.id !== 'restart-btn') startGame(); });
-pauseOverlay.addEventListener('touchend', (e) => { if (e.target.id !== 'resume-btn') resumeGame(); });
+startOverlay.addEventListener('touchend', (e) => { if (!e.target.closest('button, input, label, .skin, .music-row, #skins, #missions, .mission, .missions-box')) startGame(); });
+gameoverOverlay.addEventListener('touchend', (e) => { if (!e.target.closest('button, input, label, .skin, .music-row, #skins, #missions, .mission, .missions-box')) startGame(); });
+pauseOverlay.addEventListener('touchend', (e) => { if (!e.target.closest('button, input, label, .skin, .music-row, #skins, #missions, .mission, .missions-box')) resumeGame(); });
 
 // ---------- collision ----------
 function hit(a, b, w, d) {
